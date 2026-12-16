@@ -5,3 +5,6 @@ prueba/
 .venv/
 venv/
 camara_*.jpg
+diagnostico/
+errores.log
+calibracion.json

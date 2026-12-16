@@ -1,9 +1,10 @@
 {
   "fuente": 1,
   "color_laser": "verde",
-  "umbral_brillo": 110,
-  "saturacion_min": 50,
-  "ventana_centroide_px": 6,
+  "umbral_contraste": 20,
+  "saturacion_min": 40,
+  "ancho_max_linea_px": 51,
+  "ventana_centroide_px": 10,
   "suavizado_filas": 5,
   "altura_min_mm": 3.0,
   "fraccion_fila_horizontal": 0.35,
@@ -38,8 +39,13 @@
     "fps": 30,
     "mjpg": true,
     "buffer": 1,
+    "backend": "dshow",
     "exposicion": null,
+    "metodo_exposicion": null,
+    "ganancia": null,
+    "brillo": null,
     "autofoco": false,
     "enfoque": null
-  }
+  },
+  "camara_ajustada": false
 }

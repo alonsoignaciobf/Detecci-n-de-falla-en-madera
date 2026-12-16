@@ -31,7 +31,22 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
 
 ---
 
-## 1. Instalación (Windows)
+## Uso rápido
+
+1. Instalar Python 3.10+ desde python.org (marcar *Add Python to PATH*).
+2. Conectar la cámara, encender el láser y poner la madera bajo la línea.
+3. Doble clic en **`INICIAR.bat`**. El programa:
+   - instala lo que falte,
+   - la primera vez busca la cámara 1080p y la ajusta sola para ver bien la línea láser,
+   - si no hay calibración, abre la **calibración guiada** con las instrucciones en la
+     misma ventana (4 pasos, con el mouse y el teclado),
+   - empieza a medir; con **Q** termina, genera el informe PDF + CSV y abre el PDF.
+4. Para calibrar de nuevo (si se mueve la cámara o el láser): **`RECALIBRAR.bat`**.
+
+Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cámara en
+`diagnostico/`.
+
+## 1. Instalación manual (Windows)
 
 1. Instalar Python 3.10 o más nuevo desde python.org (marcar *Add Python to PATH*).
 2. Abrir esta carpeta en Visual Studio Code y, en la terminal:
@@ -142,7 +157,7 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 | Clave | Qué hace |
 |---|---|
 | `color_laser` | `verde` o `rojo` |
-| `umbral_brillo` | brillo mínimo (0–255) para aceptar la línea. Subir si hay mucha luz |
+| `umbral_contraste` | cuánto debe destacar la línea sobre el fondo (0–255) para aceptarla. Subir si detecta reflejos |
 | `tolerancia_desvio_px` / `tolerancia_desvio_mm` | desplazamiento mínimo para marcar SOBRESALE/HUNDIMIENTO/ESCALON (si se pone el valor en mm, manda ese) |
 | `tolerancia_curvatura_px` / `_mm` | flecha mínima de la línea para marcar CURVATURA |
 | `hueco_min_mm` | largo mínimo de línea perdida para marcar CORTE |
@@ -196,10 +211,13 @@ línea; un nudo oscuro puede salir como CORTE si absorbe todo el láser.
 
 ## Archivos
 
+- `iniciar.py` / `INICIAR.bat` – programa principal (todo en un paso).
+- `camara.py` – busca la cámara y la ajusta automáticamente.
+- `asistente.py` – calibración guiada en pantalla.
 - `laser_core.py` – extracción de la línea, calibración de altura, detección y eventos.
 - `listar_camaras.py` – identifica las cámaras y su resolución real.
 - `ajustes_camara.py` – abre los ajustes del driver de la cámara (exposición, etc.).
-- `calibrar.py` – calibración interactiva.
+- `calibrar.py` – calibración avanzada por teclas (incluye profundidad con lámina).
 - `monitor.py` – medición en vivo, registro y CSV.
 - `informe.py` – informe PDF.
 - `registro.py` – escritura y lectura de CSV.

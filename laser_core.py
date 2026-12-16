@@ -26,9 +26,10 @@ import numpy as np
 CONFIG_POR_DEFECTO = {
     "fuente": 1,
     "color_laser": "verde",
-    "umbral_brillo": 110,
-    "saturacion_min": 50,
-    "ventana_centroide_px": 6,
+    "umbral_contraste": 20,
+    "saturacion_min": 40,
+    "ancho_max_linea_px": 51,
+    "ventana_centroide_px": 10,
     "suavizado_filas": 5,
     "altura_min_mm": 3.0,
     "fraccion_fila_horizontal": 0.35,
@@ -63,10 +64,15 @@ CONFIG_POR_DEFECTO = {
         "fps": 30,
         "mjpg": True,
         "buffer": 1,
+        "backend": "dshow",
         "exposicion": None,
+        "metodo_exposicion": None,
+        "ganancia": None,
+        "brillo": None,
         "autofoco": False,
         "enfoque": None,
     },
+    "camara_ajustada": False,
 }
 
 NOMBRES_TIPO = {
@@ -185,24 +191,28 @@ class Calibracion:
 # --------------------------------------------------------------------------
 
 def mapa_laser(bgr, cfg):
-    """Devuelve la intensidad del láser (solo píxeles del color del láser), la
-    máscara y el canal de color sin filtrar (para medir el contraste)."""
+    """Intensidad del láser como CONTRASTE LOCAL (canal del láser menos el fondo de
+    la misma fila), solo en píxeles del color del láser o en su núcleo saturado.
+    Así funciona aunque la imagen esté clara y la línea se vea blanca al centro.
+    Devuelve (contraste, máscara, canal sin filtrar)."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     smin = int(cfg["saturacion_min"])
     if cfg["color_laser"] == "rojo":
         m = cv2.inRange(hsv, (0, smin, 40), (12, 255, 255)) | cv2.inRange(hsv, (165, smin, 40), (180, 255, 255))
         canal = bgr[:, :, 2]
     else:
-        m = cv2.inRange(hsv, (30, smin, 40), (92, 255, 255))
+        m = cv2.inRange(hsv, (30, smin, 40), (95, 255, 255))
         canal = bgr[:, :, 1]
-    # núcleo saturado (casi blanco) rodeado por el color del láser
-    brillante = (hsv[:, :, 2] >= 235).astype(np.uint8) * 255
-    cerca = cv2.dilate(m, np.ones((9, 9), np.uint8))
-    m = m | (brillante & cerca)
     C = canal.astype(np.float32)
-    I = C.copy()
-    I[m == 0] = 0.0
-    return I, m, C
+    ancho = int(cfg.get("ancho_max_linea_px", 51)) | 1
+    fondo = cv2.morphologyEx(C, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (ancho, 1)))
+    T = C - fondo
+    # núcleo saturado (casi blanco): con la imagen sobreexpuesta el láser se ve blanco
+    # y casi sin color; se acepta si destaca claramente sobre el fondo de su fila
+    brillante = ((hsv[:, :, 2] >= 235) & (T > 15)).astype(np.uint8) * 255
+    m = m | brillante
+    T[m == 0] = 0.0
+    return T, m, C
 
 
 def extraer_linea(I, cfg, C=None):
@@ -222,17 +232,10 @@ def extraer_linea(I, cfg, C=None):
     s = v.sum(axis=1)
     x = (v * c).sum(axis=1) / np.maximum(s, 1e-6)
     ancho = (v > 0).sum(axis=1)
-    valida = (maxv >= float(cfg["umbral_brillo"])) & (s > 0)
+    valida = (maxv >= float(cfg.get("umbral_contraste", 20))) & (s > 0)
     x = x.astype(np.float64)
     x[~valida] = np.nan
-    if C is not None:
-        g = w + 4
-        izq = C[filas, np.clip(idx - g, 0, W - 1)]
-        der = C[filas, np.clip(idx + g, 0, W - 1)]
-        contraste = C[filas, idx] - 0.5 * (izq + der)
-    else:
-        contraste = maxv
-    return x, contraste.astype(np.float64), ancho, valida
+    return x, maxv.astype(np.float64), ancho, valida
 
 
 def mediana_movil(x, k):
@@ -681,27 +684,46 @@ def dibujar(frame, res, cal, t, info=""):
 # Cámara
 # --------------------------------------------------------------------------
 
+BACKENDS = {"dshow": getattr(cv2, "CAP_DSHOW", 700), "msmf": getattr(cv2, "CAP_MSMF", 1400), "auto": cv2.CAP_ANY}
+
+
+def aplicar_ajustes(cap, cfg_cam):
+    """Exposición, ganancia y brillo guardados por el ajuste automático."""
+    try:
+        if cfg_cam.get("exposicion") is not None:
+            if cfg_cam.get("metodo_exposicion") is not None:
+                cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, cfg_cam["metodo_exposicion"])
+            cap.set(cv2.CAP_PROP_EXPOSURE, cfg_cam["exposicion"])
+        if cfg_cam.get("ganancia") is not None:
+            cap.set(cv2.CAP_PROP_GAIN, cfg_cam["ganancia"])
+        if cfg_cam.get("brillo") is not None:
+            cap.set(cv2.CAP_PROP_BRIGHTNESS, cfg_cam["brillo"])
+    except Exception:
+        pass
+
+
 def abrir_fuente(fuente, cfg_cam):
     """Abre una cámara (número), una URL (cámara IP / celular) o un archivo de video."""
     if isinstance(fuente, str) and fuente.isdigit():
         fuente = int(fuente)
     es_archivo = isinstance(fuente, str) and os.path.isfile(fuente)
     if isinstance(fuente, int):
-        backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+        backend = BACKENDS.get(cfg_cam.get("backend") or "dshow", cv2.CAP_ANY) if os.name == "nt" else cv2.CAP_ANY
         cap = cv2.VideoCapture(fuente, backend)
-        if cfg_cam.get("mjpg", True):
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg_cam.get("ancho", 1280))
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg_cam.get("alto", 720))
-        cap.set(cv2.CAP_PROP_FPS, cfg_cam.get("fps", 30))
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg_cam.get("buffer", 1))
-        if not cfg_cam.get("autofoco", False):
-            cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
-            if cfg_cam.get("enfoque") is not None:
-                cap.set(cv2.CAP_PROP_FOCUS, cfg_cam["enfoque"])
-        if cfg_cam.get("exposicion") is not None:
-            cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25 if os.name == "nt" else 1)
-            cap.set(cv2.CAP_PROP_EXPOSURE, cfg_cam["exposicion"])
+        try:
+            if cfg_cam.get("mjpg", True):
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg_cam.get("ancho", 1920))
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg_cam.get("alto", 1080))
+            cap.set(cv2.CAP_PROP_FPS, cfg_cam.get("fps", 30))
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg_cam.get("buffer", 1))
+            if not cfg_cam.get("autofoco", False):
+                cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
+                if cfg_cam.get("enfoque") is not None:
+                    cap.set(cv2.CAP_PROP_FOCUS, cfg_cam["enfoque"])
+        except Exception:
+            pass
+        aplicar_ajustes(cap, cfg_cam)
     else:
         cap = cv2.VideoCapture(fuente)
     return cap, es_archivo

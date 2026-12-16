@@ -32,6 +32,7 @@ from registro import (COLUMNAS_EVENTOS, COLUMNAS_MEDICIONES, COLUMNAS_PERFIL, CO
                       EscritorCSV)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
+NOMBRE_VENTANA = "Monitor laser madera (Q = terminar)"
 
 
 class LectorCamara(threading.Thread):
@@ -102,7 +103,7 @@ def f(v):
         return None
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Monitor láser de defectos en madera")
     ap.add_argument("--fuente", default=None, help="número de cámara, URL o archivo de video (por defecto: 'fuente' de config.json)")
     ap.add_argument("--cal", default=os.path.join(AQUI, "calibracion.json"))
@@ -111,7 +112,8 @@ def main():
     ap.add_argument("--duracion", type=float, default=0, help="segundos a medir (0 = hasta presionar Q)")
     ap.add_argument("--sin-ventana", action="store_true", help="no mostrar video (más rápido)")
     ap.add_argument("--sin-pdf", action="store_true")
-    args = ap.parse_args()
+    ap.add_argument("--abrir-pdf", action="store_true", help="abrir el informe al terminar")
+    args = ap.parse_args(argv)
 
     cfg = cargar_config(args.config)
     if args.fuente is None:
@@ -268,7 +270,7 @@ def main():
             anot = None
             if res["anomalias"] or toca_img or mostrar:
                 total = sum(cuenta_tipo.values())
-                anot = dibujar(frame, res, cal, t, f"eventos: {total}")
+                anot = dibujar(frame, res, cal, t, f"eventos: {total}   (Q = terminar y crear informe)")
 
             for e in seguidor.actualizar(t, res, anot if res["anomalias"] else None):
                 escribir_evento(e)
@@ -314,9 +316,14 @@ def main():
                 if vis.shape[1] > 1280:
                     s = 1280 / vis.shape[1]
                     vis = cv2.resize(vis, None, fx=s, fy=s)
-                cv2.imshow("Monitor laser madera (Q = terminar)", vis)
+                cv2.imshow(NOMBRE_VENTANA, vis)
                 k = cv2.waitKey(1) & 0xFF
                 if k in (ord("q"), ord("Q"), 27):
+                    break
+                try:  # cerrar la ventana con la X también termina
+                    if cv2.getWindowProperty(NOMBRE_VENTANA, cv2.WND_PROP_VISIBLE) < 1:
+                        break
+                except cv2.error:
                     break
                 if k == 32:
                     nombre = f"imagenes/manual_t_{t:010.3f}s.jpg"
@@ -326,11 +333,18 @@ def main():
                 break
     except KeyboardInterrupt:
         print("Interrumpido por el usuario.")
+    except Exception:
+        import traceback
+        err = traceback.format_exc()
+        print("ERROR durante la medición (se genera el informe con lo medido hasta ahora):\n" + err)
+        with open(os.path.join(sesion, "error.log"), "w", encoding="utf-8") as fo:
+            fo.write(err)
     finally:
         for e in seguidor.cerrar_todo():
             escribir_evento(e)
         if lector is not None:
             lector.activo = False
+            lector.join(timeout=3)  # esperar que suelte la cámara antes de cerrarla
         cap.release()
         if ventana:
             cv2.destroyAllWindows()
@@ -367,7 +381,13 @@ def main():
         import informe
         ruta = informe.generar_pdf(sesion)
         print(f"Informe PDF: {ruta}")
+        if args.abrir_pdf and hasattr(os, "startfile"):
+            try:
+                os.startfile(ruta)
+            except OSError:
+                pass
     print(f"CSV: {os.path.join(sesion, 'eventos.csv')}")
+    return sesion
 
 
 if __name__ == "__main__":
