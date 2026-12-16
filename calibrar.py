@@ -2,7 +2,7 @@
 Calibración del sistema láser + cámara.  Ejecutar una vez después de montar
 (y de nuevo si se mueve la cámara, el láser o el zoom/enfoque).
 
-    python calibrar.py               # cámara 0
+    python calibrar.py               # cámara de config.json ("fuente")
     python calibrar.py --fuente 1    # otra cámara
 
 Pasos (teclas con la ventana de video seleccionada):
@@ -152,11 +152,13 @@ def dibujar(frame, est):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fuente", default="0")
+    ap.add_argument("--fuente", default=None, help="número de cámara (por defecto: 'fuente' de config.json)")
     ap.add_argument("--config", default=os.path.join(AQUI, "config.json"))
     ap.add_argument("--salida", default=os.path.join(AQUI, "calibracion.json"))
     args = ap.parse_args()
     cfg = cargar_config(args.config)
+    if args.fuente is None:
+        args.fuente = str(cfg.get("fuente", 0))
     cap, _ = abrir_fuente(args.fuente, cfg["camara"])
     if not cap.isOpened():
         print("No se pudo abrir la cámara", args.fuente)

@@ -24,6 +24,7 @@ import numpy as np
 # --------------------------------------------------------------------------
 
 CONFIG_POR_DEFECTO = {
+    "fuente": 1,
     "color_laser": "verde",
     "umbral_brillo": 110,
     "saturacion_min": 50,

@@ -7,6 +7,7 @@ y guarda una foto de cada una (camara_0.jpg, camara_1.jpg, ...) para saber cuál
 import os
 import time
 
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # oculta avisos de índices sin cámara
 import cv2
 
 from laser_core import abrir_fuente, cargar_config, info_camara
@@ -46,9 +47,7 @@ def main():
     if not encontradas:
         print("No se encontró ninguna cámara.")
     else:
-        print("\nUsa el número de tu cámara 1080p así:")
-        print("   python calibrar.py --fuente N")
-        print("   python monitor.py --fuente N")
+        print("\nPon el número de tu cámara 1080p en config.json -> \"fuente\" (o usa --fuente N).")
         print("Si los fps medidos son bajos (15 o menos), fija la exposición en config.json (camara -> exposicion, ej. -6).")
 
 

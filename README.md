@@ -83,8 +83,8 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
   python listar_camaras.py
   ```
   Muestra cada cámara con su resolución y fps medidos y guarda una foto
-  (`camara_0.jpg`, `camara_1.jpg`...) para reconocerla. Luego usa ese número con
-  `--fuente N` en `calibrar.py` y `monitor.py`. La calibración queda ligada a la
+  (`camara_0.jpg`, `camara_1.jpg`...) para reconocerla. Pon ese número en
+  `config.json` → `"fuente"` (viene en 1) o usa `--fuente N` en `calibrar.py` y `monitor.py`. La calibración queda ligada a la
   resolución: si cambias de resolución o de cámara, hay que volver a calibrar. Si la línea se ve "quemada"
   (blanca) o la imagen sale borrosa por el movimiento, fijar exposición en
   `config.json` → `"camara": {"exposicion": -6}` (en Windows valores de -4 a -8; más
@@ -122,8 +122,8 @@ Al mover el mouse se ve la altura en mm de esa fila: sirve para comprobar con un
 ## 4. Uso
 
 ```
-python monitor.py                    # cámara 0
-python monitor.py --fuente 1         # otra cámara USB
+python monitor.py                    # cámara indicada en config.json -> "fuente" (por defecto 1)
+python monitor.py --fuente 0         # otra cámara USB
 python monitor.py --duracion 600     # medir 10 minutos y terminar solo
 python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápido)
 ```

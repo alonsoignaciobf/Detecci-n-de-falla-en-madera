@@ -7,7 +7,7 @@ hundimiento, escalón o curvatura de la línea láser, guarda una imagen cada
 1 segundo y al terminar genera el informe PDF y los CSV.
 
 Uso:
-    python monitor.py                       # cámara 0, calibracion.json, config.json
+    python monitor.py                       # cámara de config.json ("fuente"), calibracion.json
     python monitor.py --fuente 1            # otra cámara USB
     python monitor.py --fuente video.mp4    # analizar un video grabado
     python monitor.py --fuente http://192.168.1.50:8080/video   # celular como cámara IP
@@ -104,7 +104,7 @@ def f(v):
 
 def main():
     ap = argparse.ArgumentParser(description="Monitor láser de defectos en madera")
-    ap.add_argument("--fuente", default="0", help="número de cámara, URL o archivo de video")
+    ap.add_argument("--fuente", default=None, help="número de cámara, URL o archivo de video (por defecto: 'fuente' de config.json)")
     ap.add_argument("--cal", default=os.path.join(AQUI, "calibracion.json"))
     ap.add_argument("--config", default=os.path.join(AQUI, "config.json"))
     ap.add_argument("--salida", default=os.path.join(AQUI, "sesiones"))
@@ -114,6 +114,8 @@ def main():
     args = ap.parse_args()
 
     cfg = cargar_config(args.config)
+    if args.fuente is None:
+        args.fuente = str(cfg.get("fuente", 0))
     if not os.path.isfile(args.cal):
         print(f"No existe la calibración '{args.cal}'. Ejecuta primero: python calibrar.py")
         sys.exit(1)
