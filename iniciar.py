@@ -51,6 +51,17 @@ def main():
     print("=" * 60)
     print(" Detección de fallas en madera con láser")
     print("=" * 60)
+    # informes que quedaron pendientes (programa cerrado sin presionar Q)
+    try:
+        import informe
+        for c in informe.sesiones_sin_informe(os.path.join(AQUI, "sesiones")):
+            print("Generando el informe pendiente de", os.path.basename(c), "...")
+            informe.generar_pdf(c)
+    except Exception:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"\n===== {datetime.datetime.now():%Y-%m-%d %H:%M:%S} (informe pendiente) =====\n"
+                    + traceback.format_exc())
+
     cfg = camara.preparar(forzar=args.reajustar)
     fuente = str(cfg.get("fuente", 0))
     ruta_cal = os.path.join(AQUI, "calibracion.json")
@@ -72,7 +83,7 @@ def main():
         else:
             from laser_core import Calibracion
             err = float(max(abs(Calibracion.cargar(ruta_cal).error_puntos_mm())))
-            if err > 2.0:
+            if err > 4.0:
                 print(f"La calibración anterior tiene marcas que no calzan entre sí (error {err:.1f} mm): "
                       "hay que calibrar de nuevo.")
                 necesita_cal = True

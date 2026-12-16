@@ -9,7 +9,7 @@ Defectos simulados (tiempo, altura sobre la base):
   - SOBRESALE  (nudo)            t 2,000-2,500 s, 60-80 mm, +7 px
   - CORTE      (grieta)          t 4,000-4,200 s, 100-105 mm
   - ESCALON    (desnivel bajo)   t 6,000-6,800 s, 3-40 mm, +6 px
-  - MANCHA     (nudo oscuro)     t 7,500-7,800 s, 120-130 mm
+  - QUIEBRE    (grieta fina)     t 7,500-7,800 s, 120-130 mm (la línea se debilita)
   - CURVATURA  (pieza curvada)   t 8,500-9,200 s, flecha 8 px
 """
 import json
@@ -28,7 +28,7 @@ DEFECTOS = [
     {"tipo": "SOBRESALE", "t": [2.0, 2.5], "mm": [60, 80], "px": 7.0},
     {"tipo": "CORTE", "t": [4.0, 4.2], "mm": [100, 105]},
     {"tipo": "ESCALON", "t": [6.0, 6.8], "mm": [0, 40], "px": 6.0},
-    {"tipo": "MANCHA", "t": [7.5, 7.8], "mm": [120, 130], "factor": 0.35},
+    {"tipo": "QUIEBRE", "t": [7.5, 7.8], "mm": [120, 130], "factor": 0.35},
     {"tipo": "CURVATURA", "t": [8.5, 9.2], "flecha_px": 8.0},
 ]
 
@@ -82,7 +82,7 @@ def main(carpeta="prueba"):
                 xl = xl + d["px"] * zona
             elif d["tipo"] == "CORTE":
                 visible = visible & ~zona
-            elif d["tipo"] == "MANCHA":
+            elif d["tipo"] == "QUIEBRE":
                 brillo = np.where(zona, d["factor"], brillo)
         perfil = np.exp(-0.5 * ((cols[None, :] - xl[:, None]) / 1.8) ** 2) * (visible * brillo)[:, None]
         # línea base horizontal (sobre el eje)

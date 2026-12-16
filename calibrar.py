@@ -263,7 +263,7 @@ def main():
             print("Capturando línea de referencia (no muevas nada)...")
             filas, xm = promedio_linea(cap, est)
             if xm is None or np.isfinite(xm).sum() < 20:
-                print("No se vio la línea láser. Revisa la luz o baja "umbral_contraste" en config.json.")
+                print("No se vio la línea láser. Revisa la luz o baja umbral_contraste en config.json.")
             else:
                 ok = np.isfinite(xm)
                 est.ref = {"filas": filas[ok].tolist(), "x": xm[ok].tolist()}

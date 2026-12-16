@@ -21,17 +21,21 @@ from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph, Simpl
 from registro import leer_csv
 
 NOMBRES = {
-    "CORTE": "Corte / interrupción de la línea",
+    "CORTE": "Corte (la línea se interrumpe)",
+    "QUIEBRE": "Quiebre (la línea se quiebra o debilita)",
     "SOBRESALE": "Sobresale (protuberancia, nudo)",
-    "HUNDIMIENTO": "Hundimiento (hendidura, quiebre)",
+    "HUNDIMIENTO": "Hundimiento (hendidura)",
+    "DESVIO": "Desvío (la línea se sale de su recta)",
     "ESCALON": "Escalón / desnivel",
     "CURVATURA": "Curvatura de la línea",
-    "MANCHA": "Baja reflexión (nudo oscuro, mancha)",
+    "MANCHA": "Quiebre (la línea se quiebra o debilita)",
     "ENTRA_PIEZA": "Entra pieza",
     "SALE_PIEZA": "Sale pieza",
 }
 COLOR_TIPO = {
     "CORTE": colors.HexColor("#d62728"),
+    "QUIEBRE": colors.HexColor("#e377c2"),
+    "DESVIO": colors.HexColor("#ff7f0e"),
     "SOBRESALE": colors.HexColor("#ff7f0e"),
     "HUNDIMIENTO": colors.HexColor("#9467bd"),
     "ESCALON": colors.HexColor("#bcbd22"),
@@ -131,6 +135,9 @@ def generar_pdf(carpeta, salida=None):
     h = []
     h.append(Paragraph("Informe de inspección láser de madera", h1))
     h.append(Paragraph(f"Sesión <b>{os.path.basename(os.path.abspath(carpeta))}</b>", p))
+    if res.get("terminada") is False:
+        h.append(Paragraph("<font color='#d62728'>El programa se cerró sin presionar Q: este informe "
+                           "incluye lo medido hasta el último segundo guardado.</font>", p))
     h.append(Spacer(1, 6))
 
     estilo_tabla = TableStyle([
@@ -149,13 +156,16 @@ def generar_pdf(carpeta, salida=None):
         ["Fuente de imagen", str(res.get("fuente", "-"))],
         ["Imágenes analizadas", str(res.get("frames", "-"))],
         ["Imágenes perdidas (no alcanzó a analizarlas)", str(res.get("frames_perdidos", 0))],
+        ["Imágenes no medidas por exceso de luz / cámara ajustando la luz",
+         f"{res.get('frames_saturados', 0)} / {res.get('frames_ajustando_luz', 0)}"],
         ["Imágenes por segundo (promedio)", _n(res.get("fps_medio"), 1)],
         ["Resolución de tiempo (período medio entre imágenes)", _n(res.get("periodo_medio_ms"), 1, " ms")],
         ["Período máximo entre imágenes", _n(res.get("periodo_max_ms"), 1, " ms")],
         ["Escala vertical (mm por píxel)", f"{_n(res.get('mm_por_px_min'), 3)} a {_n(res.get('mm_por_px_max'), 3)}"],
         ["Error de calibración de altura (máx. en puntos patrón)", _n(res.get("error_cal_mm"), 2, " mm")],
         ["Profundidad calibrada", "sí (" + _n(res.get("mm_por_px_profundidad"), 3) + " mm/px)" if res.get("mm_por_px_profundidad") else "no (desvíos en mm de imagen)"],
-        ["Tolerancia desvío / curvatura", f"{_n(res.get('tolerancia_desvio_px'), 1)} px / {_n(res.get('tolerancia_curvatura_px'), 1)} px"],
+        ["Tolerancia desvío / quiebre / curvatura",
+         f"{_n(res.get('tolerancia_desvio_px'), 1)} px / {_n(res.get('quiebre_px'), 1)} px / {_n(res.get('tolerancia_curvatura_px'), 1)} px"],
         ["Corte mínimo registrado", _n(res.get("hueco_min_mm"), 1, " mm")],
     ]
     t = Table(datos, colWidths=[ancho * 0.48, ancho * 0.52])
@@ -275,8 +285,34 @@ def generar_pdf(carpeta, salida=None):
     return salida
 
 
+def sesiones_sin_informe(carpeta_sesiones, maximo=5):
+    """Sesiones (las más recientes primero) que tienen datos pero no informe.pdf,
+    por ejemplo porque se cerró la ventana negra o se apagó el PC sin presionar Q."""
+    if not os.path.isdir(carpeta_sesiones):
+        return []
+    out = []
+    for nombre in sorted(os.listdir(carpeta_sesiones), reverse=True):
+        c = os.path.join(carpeta_sesiones, nombre)
+        if (os.path.isfile(os.path.join(c, "eventos.csv")) and os.path.isfile(os.path.join(c, "resumen.json"))
+                and not os.path.isfile(os.path.join(c, "informe.pdf"))):
+            out.append(c)
+        if len(out) >= maximo:
+            break
+    return out
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Uso: python informe.py <carpeta_de_sesion>")
-        sys.exit(1)
-    print("Informe:", generar_pdf(sys.argv[1]))
+    # sin argumentos: informe de la última sesión
+    if len(sys.argv) >= 2:
+        carpeta = sys.argv[1]
+    else:
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sesiones")
+        todas = sorted(d for d in os.listdir(base) if d.startswith("sesion_")) if os.path.isdir(base) else []
+        if not todas:
+            print("No hay sesiones.")
+            sys.exit(1)
+        carpeta = os.path.join(base, todas[-1])
+    ruta = generar_pdf(carpeta)
+    print("Informe:", ruta)
+    if hasattr(os, "startfile"):
+        os.startfile(ruta)

@@ -186,6 +186,42 @@ def main(argv=None):
     estado_pieza, cand_pieza, cand_n, cand_t = False, False, 0, 0.0
     ultimo_t = 0.0
     cuenta_tipo = {}
+    ultimos = []  # textos de los últimos eventos, para la pantalla
+    n_saturadas = 0
+    n_inestables = 0
+
+    filas_cal = np.linspace(cal.roi[1], cal.roi[1] + cal.roi[3], 50)
+    mmpf_cal = cal.mapa.mm_por_fila(filas_cal)
+
+    def escribir_resumen(terminada):
+        # se reescribe cada segundo: si el programa se cierra de golpe, el informe
+        # igual se puede generar con lo medido hasta ese momento
+        per = np.array(periodos) if periodos else np.array([np.nan])
+        resumen = {
+            "inicio": inicio.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "fin": hora(inicio, ultimo_t),
+            "duracion_s": float(ultimo_t),
+            "terminada": bool(terminada),
+            "fuente": args.fuente,
+            "frames": frames,
+            "frames_perdidos": perdidas,
+            "frames_saturados": n_saturadas,
+            "frames_ajustando_luz": n_inestables,
+            "fps_medio": float(1.0 / np.nanmean(per)) if periodos else None,
+            "periodo_medio_ms": float(1000 * np.nanmean(per)) if periodos else None,
+            "periodo_max_ms": float(1000 * np.nanmax(per)) if periodos else None,
+            "mm_por_px_min": float(mmpf_cal.min()), "mm_por_px_max": float(mmpf_cal.max()),
+            "error_cal_mm": float(np.max(np.abs(cal.error_puntos_mm()))),
+            "mm_por_px_profundidad": cal.k_prof,
+            "tolerancia_desvio_px": cfg["tolerancia_desvio_px"],
+            "tolerancia_curvatura_px": cfg["tolerancia_curvatura_px"],
+            "quiebre_px": cfg.get("quiebre_px"),
+            "hueco_min_mm": cfg["hueco_min_mm"],
+            "eventos_por_tipo": cuenta_tipo,
+        }
+        with open(os.path.join(sesion, "resumen.json"), "w", encoding="utf-8") as fo:
+            json.dump(resumen, fo, indent=2, ensure_ascii=False)
+        return resumen
 
     def escribir_evento(e):
         p = e["pico"] or {}
@@ -213,6 +249,8 @@ def main(argv=None):
         w_ev.vaciar()
         eventos_escritos.append(fila)
         cuenta_tipo[e["tipo"]] = cuenta_tipo.get(e["tipo"], 0) + 1
+        ultimos.append(f"{fila['t_inicio_s']:8.3f} s  {e['tipo']:<10s} {e['mm_ini']:.0f}-{e['mm_fin']:.0f} mm")
+        del ultimos[:-12]
         dm = fila["desvio_mm"]
         print(f"[{fila['t_inicio_s']:9.3f} s] EVENTO {e['id']}: {e['tipo']} altura "
               f"{e['mm_ini']:.1f}-{e['mm_fin']:.1f} mm" + (f"  desvío {dm:+.2f} mm" if dm is not None else ""))
@@ -260,9 +298,16 @@ def main(argv=None):
             ultimo_t = t
 
             res = analizador.analizar(frame)
+            if res.get("saturada"):
+                n_saturadas += 1
+            elif res.get("inestable"):
+                n_inestables += 1
 
-            # entrada / salida de pieza (5 imágenes seguidas para confirmar)
-            if res["pieza"] != estado_pieza:
+            # entrada / salida de pieza (5 imágenes seguidas para confirmar); una
+            # imagen que no sirve (saturada) no cambia el estado
+            if res["pieza"] is None:
+                pass
+            elif res["pieza"] != estado_pieza:
                 if cand_pieza != res["pieza"] or cand_n == 0:
                     cand_pieza, cand_n, cand_t = res["pieza"], 0, t
                 cand_n += 1
@@ -278,8 +323,10 @@ def main(argv=None):
             mostrar = ventana and (t - ult_vista >= 0.04 or t < ult_vista)
             anot = None
             if res["anomalias"] or toca_img or mostrar:
-                total = sum(cuenta_tipo.values())
-                anot = dibujar(frame, res, cal, t, f"eventos: {total}   (Q = terminar y crear informe)")
+                curso = [f"{e['t_inicio']:8.3f} s  {e['tipos'].most_common(1)[0][0]:<10s} "
+                         f"{e['mm_ini']:.0f}-{e['mm_fin']:.0f} mm  (en curso)" for e in seguidor.en_curso()]
+                anot = dibujar(frame, res, cal, t, eventos=ultimos + curso,
+                               total_eventos=sum(cuenta_tipo.values()) + len(curso))
 
             for e in seguidor.actualizar(t, res, anot if res["anomalias"] else None,
                                          frame if res["anomalias"] else None):
@@ -294,6 +341,7 @@ def main(argv=None):
                 "altura_max_desvio_mm": f(res["mm_max_dev"]), "curvatura_px": f(res["curvatura_px"]),
                 "desplazamiento_px": f(res["desplazamiento_px"]), "desp_base_px": f(res["desp_base_px"]),
                 "n_anomalias": len(res["anomalias"]), "tipos": tipos,
+                "estado_imagen": "saturada" if res.get("saturada") else ("ajustando_luz" if res.get("inestable") else "ok"),
             }
             w_se.fila(fila_s)
 
@@ -307,6 +355,7 @@ def main(argv=None):
                 w_me.fila(fila_m)
                 w_me.vaciar()
                 w_se.vaciar()
+                escribir_resumen(False)
                 if w_pe is not None and res["pieza"]:
                     aj = res["ajuste"]
                     mmpf = cal.mapa.mm_por_fila(res["filas"])
@@ -363,29 +412,7 @@ def main(argv=None):
             if w is not None:
                 w.cerrar()
 
-    filas_cal = np.linspace(cal.roi[1], cal.roi[1] + cal.roi[3], 50)
-    mmpf = cal.mapa.mm_por_fila(filas_cal)
-    per = np.array(periodos) if periodos else np.array([np.nan])
-    resumen = {
-        "inicio": inicio.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-        "fin": hora(inicio, ultimo_t),
-        "duracion_s": float(ultimo_t),
-        "fuente": args.fuente,
-        "frames": frames,
-        "frames_perdidos": perdidas,
-        "fps_medio": float(1.0 / np.nanmean(per)) if periodos else None,
-        "periodo_medio_ms": float(1000 * np.nanmean(per)) if periodos else None,
-        "periodo_max_ms": float(1000 * np.nanmax(per)) if periodos else None,
-        "mm_por_px_min": float(mmpf.min()), "mm_por_px_max": float(mmpf.max()),
-        "error_cal_mm": float(np.max(np.abs(cal.error_puntos_mm()))),
-        "mm_por_px_profundidad": cal.k_prof,
-        "tolerancia_desvio_px": cfg["tolerancia_desvio_px"],
-        "tolerancia_curvatura_px": cfg["tolerancia_curvatura_px"],
-        "hueco_min_mm": cfg["hueco_min_mm"],
-        "eventos_por_tipo": cuenta_tipo,
-    }
-    with open(os.path.join(sesion, "resumen.json"), "w", encoding="utf-8") as fo:
-        json.dump(resumen, fo, indent=2, ensure_ascii=False)
+    resumen = escribir_resumen(True)
     print(f"\nImágenes analizadas: {frames}  (perdidas: {perdidas})  fps medio: {resumen['fps_medio'] or 0:.1f}")
     print(f"Eventos: {cuenta_tipo}")
     if not args.sin_pdf:

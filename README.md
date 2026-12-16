@@ -6,12 +6,16 @@ se inicia el programa) y **a qué altura en mm sobre la base** aparece cada fall
 
 | Tipo | Qué ve el programa | Falla típica |
 |---|---|---|
-| `CORTE` | la línea láser desaparece en un tramo | grieta, quiebre, hueco, nudo saltado |
-| `SOBRESALE` | la línea se desplaza hacia el lado de "sobresale" | nudo, protuberancia, astilla levantada |
-| `HUNDIMIENTO` | la línea se desplaza hacia el otro lado | hendidura, quiebre hundido |
+| `CORTE` | la línea láser desaparece en un tramo | hoyo, grieta, quiebre, nudo saltado |
+| `QUIEBRE` | la línea da un salto lateral brusco, o se debilita / se abre en pocos mm | quiebre milimétrico, grieta fina, canto, nudo oscuro |
+| `DESVIO` | la línea se sale de su recta en un tramo (sin calibrar el sentido) | nudo, protuberancia, hendidura |
+| `SOBRESALE` / `HUNDIMIENTO` | igual que DESVIO, cuando se calibró hacia qué lado es "sobresale" (`calibrar.py`, tecla P) | nudo, astilla levantada / hendidura |
 | `ESCALON` | desplazamiento largo o que llega al borde | desnivel, mal corte, pieza mal apoyada |
 | `CURVATURA` | toda la línea se arquea | pieza curvada, torcida o combada |
-| `MANCHA` | la línea sigue pero pierde mucho brillo | nudo oscuro, corteza, mancha |
+
+Las imágenes con **demasiada luz** (saturadas) o tomadas mientras la cámara **ajusta la
+luz** (se prendió una lámpara, cambió el sol) no se miden: se marcan en pantalla y se
+cuentan en el informe, para no registrar fallas falsas.
 
 Además registra cuándo **entra** y **sale** cada pieza.
 
@@ -42,6 +46,27 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
      misma ventana (4 pasos, con el mouse y el teclado),
    - empieza a medir; con **Q** termina, genera el informe PDF + CSV y abre el PDF.
 4. Para calibrar de nuevo (si se mueve la cámara o el láser): **`RECALIBRAR.bat`**.
+5. Para abrir el informe de la última medición: **`VER_ULTIMO_INFORME.bat`**. Si el
+   programa se cerró sin presionar Q (se cerró la ventana negra o se apagó el PC), el
+   informe de esa sesión se genera solo la próxima vez que se abre `INICIAR.bat`.
+
+### Qué muestra la pantalla
+
+- **Arriba a la izquierda**: tiempo desde el inicio, alto de la pieza, % de la línea que
+  se ve completa y el **estado**: `OK` (verde), `DEFECTO: ...` (rojo), o un aviso si la
+  imagen no sirve (demasiada luz / cámara ajustando la luz).
+- **Arriba a la derecha**: los últimos eventos registrados (segundo, tipo y alturas).
+  Los que siguen ocurriendo dicen `(en curso)`.
+- **Rectángulo verde**: zona que se mide. Números a la izquierda: altura en mm sobre la
+  base. Línea amarilla: base 0 mm.
+- **Puntos celestes**: la línea láser detectada. **Línea azul**: la recta "sana" con la
+  que se compara.
+- **Recuadros de color**: cada falla en esa imagen, con su altura en mm.
+- **Abajo**: `Q` termina y abre el informe PDF + CSV.
+
+**Línea láser horizontal**: el cruce con la línea horizontal destella y deforma la
+línea vertical, por eso esas filas no se miden. Conviene dejar la línea horizontal
+justo en la base (sobre el eje) o apagarla; la base 0 mm se marca en la calibración.
 
 Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cámara en
 `diagnostico/`.
@@ -64,7 +89,7 @@ Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cáma
    ```
    (o `prueba_simulada.bat`). El informe debe mostrar 5 eventos: SOBRESALE a los 2,000 s
    (60–80 mm), CORTE a los 4,000 s (100–105 mm), ESCALON a los 6,000 s (0–40 mm),
-   MANCHA a los 7,500 s (120–130 mm) y CURVATURA a los 8,500 s.
+   QUIEBRE a los 7,500 s (120–130 mm) y CURVATURA a los 8,500 s.
 
 ## 2. Montaje
 
@@ -150,7 +175,7 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 
 - El tiempo 0 es el momento en que arranca la medición (se imprime con fecha y hora).
 - `ESPACIO` guarda una foto manual. `Q` o `ESC` termina y genera el PDF y los CSV.
-- Para regenerar el PDF de una sesión: `python informe.py sesiones/sesion_...`.
+- Para regenerar el PDF de una sesión: `python informe.py sesiones/sesion_...` (sin carpeta: la última).
 
 ## 5. Ajustes principales (`config.json`)
 
@@ -158,15 +183,19 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 |---|---|
 | `color_laser` | `verde` o `rojo` |
 | `umbral_contraste` | cuánto debe destacar la línea sobre el fondo (0–255) para aceptarla. Subir si detecta reflejos |
-| `tolerancia_desvio_px` / `tolerancia_desvio_mm` | desplazamiento mínimo para marcar SOBRESALE/HUNDIMIENTO/ESCALON (si se pone el valor en mm, manda ese) |
+| `tolerancia_desvio_px` / `tolerancia_desvio_mm` | desplazamiento mínimo para marcar DESVIO/SOBRESALE/HUNDIMIENTO/ESCALON (si se pone el valor en mm, manda ese) |
+| `quiebre_px` | salto lateral brusco mínimo (en pocos mm) para marcar QUIEBRE |
 | `tolerancia_curvatura_px` / `_mm` | flecha mínima de la línea para marcar CURVATURA |
 | `hueco_min_mm` | largo mínimo de línea perdida para marcar CORTE |
-| `caida_intensidad` | bajo esta fracción del brillo normal se marca MANCHA |
+| `caida_intensidad` / `ensanche_max` | la línea con menos de esta fracción de su brillo normal, o más ancha que estas veces lo normal, se marca QUIEBRE |
 | `escalon_min_mm` | desplazamientos más largos que esto se llaman ESCALON |
 | `altura_min_mm` | se ignora lo que está bajo esta altura (el cruce con la línea base) |
-| `fraccion_fila_horizontal` | filas donde el láser ocupa más de esta fracción del ancho se ignoran (línea horizontal) |
+| `altura_max_mm` | se ignora lo que está sobre esta altura; `null` = todo el rectángulo verde |
+| `margen_linea_horizontal_px` / `factor_margen_horizontal` | filas que no se miden alrededor de la línea láser horizontal |
+| `fraccion_saturada_max` | si más de esta fracción del fondo está blanca (saturada) la imagen no se mide |
+| `cambio_brillo_max` | si el brillo cambia más que esto, la cámara está ajustando la luz y no se mide |
 | `altura_pieza_mm` | altura fija de la pieza; `null` = la mide sola |
-| `frames_min_evento` | imágenes seguidas necesarias para registrar un evento (filtra ruido) |
+| `frames_min_evento` / `fraccion_min_evento` | imágenes necesarias (y fracción de su duración) para registrar un evento (filtra ruido) |
 | `frames_cierre_evento` | imágenes sin la falla para darla por terminada |
 | `intervalo_imagen_s` | cada cuánto guardar imagen (1,0 s) |
 | `velocidad_cinta_mm_s` | si se conoce, el informe agrega la posición de la falla en la pieza |
@@ -209,6 +238,10 @@ vibración y la línea no es perfectamente recta (la línea de referencia corrig
 no lo que vibra). La distinción entre tipos (nudo, grieta, etc.) es por la forma de la
 línea; un nudo oscuro puede salir como CORTE si absorbe todo el láser.
 
+**Luz.** Esta cámara no deja fijar la exposición desde el programa: si cambia mucho la
+luz de la sala, la imagen se satura y esas imágenes se descartan. Para medir bien,
+mantener una luz pareja y no muy fuerte sobre la madera.
+
 ## Archivos
 
 - `iniciar.py` / `INICIAR.bat` – programa principal (todo en un paso).
@@ -219,7 +252,7 @@ línea; un nudo oscuro puede salir como CORTE si absorbe todo el láser.
 - `ajustes_camara.py` – abre los ajustes del driver de la cámara (exposición, etc.).
 - `calibrar.py` – calibración avanzada por teclas (incluye profundidad con lámina).
 - `monitor.py` – medición en vivo, registro y CSV.
-- `informe.py` – informe PDF.
+- `informe.py` – informe PDF (`VER_ULTIMO_INFORME.bat` abre el de la última sesión).
 - `registro.py` – escritura y lectura de CSV.
 - `simular.py` – video de prueba con defectos conocidos.
 - `config.json` – parámetros.

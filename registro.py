@@ -16,7 +16,7 @@ COLUMNAS_EVENTOS = [
 COLUMNAS_SERIE = [
     "frame", "t_s", "pieza", "altura_pieza_mm", "continuidad_pct", "max_desvio_px",
     "max_desvio_mm", "altura_max_desvio_mm", "curvatura_px", "desplazamiento_px",
-    "desp_base_px", "n_anomalias", "tipos",
+    "desp_base_px", "n_anomalias", "tipos", "estado_imagen",
 ]
 
 COLUMNAS_MEDICIONES = ["t_s", "hora"] + COLUMNAS_SERIE[2:] + ["imagen"]
