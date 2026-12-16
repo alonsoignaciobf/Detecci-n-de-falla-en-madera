@@ -11,6 +11,7 @@
   "altura_max_mm": 200.0,
   "altura_pieza_mm": null,
   "hueco_max_tope_mm": 20.0,
+  "salto_tope_px": 12,
   "altura_min_pieza_mm": 10.0,
   "grado_ajuste": 2,
   "tolerancia_desvio_px": 3.0,

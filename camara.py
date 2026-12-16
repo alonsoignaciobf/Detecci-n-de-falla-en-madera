@@ -192,23 +192,34 @@ def ajustar(cfg, fuente, log=print):
     c = max(candidatos, key=puntaje)
     cfg["camara"].update(backend=c["backend"], exposicion=c["exp"], metodo_exposicion=c["metodo"],
                          ganancia=c["ganancia"], brillo=c["brillo"])
-    cfg["camara_ajustada"] = True
     r = c["res"]
+    # si no se vio el láser, el ajuste no es confiable: se repite la próxima vez
+    cfg["camara_ajustada"] = bool(r["px_laser"] > 200)
     log(f"\nCámara elegida: {c['backend']} {c['w']}x{c['h']} {c['fps']:.0f} fps, exposición "
         f"{'auto' if c['exp'] is None else c['exp']}, núcleo de la línea quemado {100 * r['sat_linea']:.0f}%")
     if r["px_laser"] <= 200:
-        log("AVISO: no se ve bien la línea láser. Revisa que el láser esté encendido y apuntando a la madera.")
+        log("AVISO: no se ve la línea láser. Enciéndelo y apúntalo a la madera; "
+            "el ajuste de cámara se repetirá la próxima vez que inicies.")
     elif r["sat_linea"] > 0.3:
         log("AVISO: la línea sigue muy clara (blanca). El programa igual la mide, pero mejora si bajas "
             "la luz del lugar o pones un fondo oscuro detrás de la madera.")
     return True
 
 
-def preparar(log=print, forzar=False):
-    """Elige cámara y la ajusta si hace falta. Devuelve la config ya guardada."""
+def preparar(log=None, forzar=False):
+    """Elige cámara y la ajusta si hace falta. Devuelve la config ya guardada.
+    Todo lo que muestra queda también en diagnostico/ajuste_camara.log."""
     cfg = cargar_config(RUTA_CONFIG)
     if cfg.get("camara_ajustada") and not forzar:
         return cfg
+    os.makedirs(DIAG, exist_ok=True)
+    archivo = open(os.path.join(DIAG, "ajuste_camara.log"), "w", encoding="utf-8")
+
+    def log(msg, _impr=log or print):
+        _impr(msg)
+        archivo.write(str(msg) + "\n")
+        archivo.flush()
+
     log("Buscando cámaras...")
     actual = cfg.get("fuente", 0)
     idx = elegir_camara(cfg, log)
@@ -218,7 +229,10 @@ def preparar(log=print, forzar=False):
         log(f"Uso la cámara {idx} (la de mayor resolución).")
     cfg["fuente"] = idx
     log("Ajustando la cámara para la línea láser (unos 20-40 segundos, no muevas nada)...")
-    ajustar(cfg, idx, log)
+    try:
+        ajustar(cfg, idx, log)
+    finally:
+        archivo.close()
     guardar_config(cfg)
     return cfg
 

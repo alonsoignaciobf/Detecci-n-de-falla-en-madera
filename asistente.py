@@ -30,15 +30,16 @@ BACKSPACE = (8,)
 TEXTO = {
     1: ["PASO 1 de 4 - ZONA DE MEDICION",
         "Pon la madera bajo el laser. El rectangulo verde es la zona que se va a medir.",
-        "Debe cubrir la linea vertical desde un poco BAJO la base hasta un poco SOBRE la madera.",
+        "Debe cubrir la linea SOLO sobre la madera: desde un poco BAJO la base hasta un poco SOBRE la madera",
+        "(no la parte de la linea que sigue por la pared).",
         "Si no esta bien, ARRASTRA con el mouse para dibujar otro.   ENTER = aceptar"],
     2: ["PASO 2 de 4 - BASE (0 mm)",
         "Haz CLIC exactamente donde la madera se apoya en la mesa/eje, sobre la linea laser.",
         "Usa la lupa de la esquina para ser preciso. Puedes hacer clic de nuevo para corregir.",
         "ENTER = aceptar"],
     3: ["PASO 3 de 4 - ALTURAS CONOCIDAS",
-        "Apoya una regla VERTICAL contra la madera, con el 0 en la base y donde cae el laser.",
-        "Haz CLIC en una marca de la regla (ej. 20 mm), ESCRIBE los mm con el teclado y ENTER.",
+        "Apoya una regla VERTICAL contra la MADERA (no la pared), con el 0 en la base y donde cae el laser.",
+        "Haz CLIC en una marca de la regla SOBRE LA MADERA (ej. 20 mm), ESCRIBE los mm y ENTER.",
         "Repite con 2 o 3 marcas a distintas alturas.  U = borrar ultimo   N = seguir"],
     4: ["PASO 4 de 4 - LINEA DE REFERENCIA",
         "Saca la regla. Deja la madera RECTA y SANA bajo el laser, sin moverla.",
@@ -105,6 +106,19 @@ class Asistente:
         x = mediana_movil(x, int(self.cfg["suavizado_filas"]))
         return np.arange(h, dtype=np.float64) + y0, x + x0, C
 
+    def revisar_puntos(self):
+        """Avisa si las marcas no son coherentes (más alto en mm debe estar más arriba)."""
+        pts = sorted([[self.fila_base, 0.0]] + self.puntos, key=lambda p: p[1])
+        filas = [p[0] for p in pts]
+        if any(f2 >= f1 for f1, f2 in zip(filas, filas[1:])):
+            return "Marcas incoherentes: una marca mas alta en mm quedo mas abajo. U = borrar la ultima"
+        if len(pts) >= 4:
+            mapa = MapaAltura.ajustar(pts)
+            err = np.abs(mapa.mm(np.array(filas)) - np.array([p[1] for p in pts])).max()
+            if err > 1.5:
+                return f"Las marcas no calzan entre si (error {err:.1f} mm). Revisa la ultima o borrala con U"
+        return ""
+
     def mapa(self):
         if self.fila_base is None or not self.puntos:
             return None
@@ -114,20 +128,67 @@ class Asistente:
             return None
 
     def sugerir_roi(self, frame):
+        """Zona sugerida: el tramo continuo de la línea vertical que parte desde abajo
+        (la pieza), sin incluir la parte que sigue por la pared u objetos detrás."""
         T, m, _ = mapa_laser(frame, self.cfg)
         H, W = m.shape
         mm = m > 0
         mm[mm.mean(axis=1) > 0.3] = False  # quita la línea horizontal
-        col = cv2.blur(mm.sum(axis=0).astype(np.float32).reshape(1, -1), (15, 1)).ravel()
+        # columna de la línea vertical: se busca con el COLOR del láser (los bordes blancos
+        # de otros objetos no cuentan), y con lo brillante solo si no hay color suficiente
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        if self.cfg["color_laser"] == "rojo":
+            color = (cv2.inRange(hsv, (0, 60, 60), (12, 255, 255)) | cv2.inRange(hsv, (165, 60, 60), (180, 255, 255))) > 0
+        else:
+            color = cv2.inRange(hsv, (30, 40, 60), (95, 255, 255)) > 0
+        color[color.mean(axis=1) > 0.3] = False
+        base_col = color if color.sum() > 200 else mm
+        col = cv2.blur(base_col.sum(axis=0).astype(np.float32).reshape(1, -1), (15, 1)).ravel()
         if col.max() < 30:
             return None
-        x = int(col.argmax())
-        filas = np.where(mm[:, max(0, x - 20):x + 21].any(axis=1))[0]
-        if len(filas) < 30:
+        # seguir la línea fila por fila desde abajo, buscando solo cerca de la posición
+        # anterior (así no se confunde con bordes blancos de otros objetos)
+        xc = int(col.argmax())
+        umbral = float(self.cfg.get("umbral_contraste", 20))
+        Tm = T.copy()
+        Tm[~mm] = 0
+
+        def buscar(r, x, ancho):
+            a, b = max(0, int(x) - ancho), min(W, int(x) + ancho + 1)
+            seg = Tm[r, a:b]
+            if seg.size == 0 or seg.max() < umbral:
+                return None
+            p = np.clip(seg - 0.5 * seg.max(), 0, None)  # centro de la parte brillante
+            return float(a + (p * np.arange(len(seg))).sum() / p.sum())
+
+        # punto de partida: la fila más baja con 10 filas seguidas de línea cerca de xc
+        abajo, x_act = None, None
+        for r in range(H - 1, 9, -1):
+            v = [buscar(rr, xc, 15) for rr in range(r - 9, r + 1)]
+            if all(e is not None for e in v) and max(v) - min(v) <= 8:
+                abajo, x_act = r, float(np.median(v))
+                break
+        if abajo is None:
             return None
-        y0, y1 = int(np.percentile(filas, 2)), int(np.percentile(filas, 98))
-        a, b = max(0, x - 100), min(W, x + 100)
-        c, d = max(0, y0 - 20), min(H, y1 + 20)
+        arriba = abajo
+        xs_tramo = [x_act]
+        perdidas = 0
+        for r in range(abajo, -1, -1):
+            e = buscar(r, x_act, 12)
+            if e is not None:
+                x_act = 0.8 * x_act + 0.2 * e
+                xs_tramo.append(e)
+                arriba = r
+                perdidas = 0
+            else:
+                perdidas += 1
+                if perdidas > 25:
+                    break
+        if abajo - arriba < 30:
+            return None
+        xa, xb = np.percentile(xs_tramo, 2), np.percentile(xs_tramo, 98)
+        a, b = max(0, int(xa) - 80), min(W, int(xb) + 80)
+        c, d = max(0, arriba - 25), min(H, abajo + 25)
         return [a, c, b - a, d - c]
 
     def capturar_referencia(self, cap, n=30):
@@ -228,7 +289,7 @@ class Asistente:
                     if v <= 0:
                         raise ValueError
                     self.puntos.append([self.pendiente, v])
-                    self.aviso = ""
+                    self.aviso = self.revisar_puntos()
                 except ValueError:
                     self.aviso = "Escribe un numero mayor que 0 (ej. 20)"
                 self.pendiente = None

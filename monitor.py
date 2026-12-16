@@ -21,6 +21,7 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import cv2
@@ -149,6 +150,12 @@ def main(argv=None):
     with open(os.path.join(sesion, "config_usada.json"), "w", encoding="utf-8") as fo:
         json.dump({"config": cfg, "calibracion": cal.d}, fo, indent=2, ensure_ascii=False)
 
+    # las imágenes se guardan en segundo plano para no frenar el análisis
+    escritor = ThreadPoolExecutor(max_workers=2)
+
+    def guardar_img(ruta, img, calidad=90):
+        escritor.submit(cv2.imwrite, os.path.join(sesion, ruta), img, [cv2.IMWRITE_JPEG_QUALITY, calidad])
+
     analizador = Analizador(cal, cfg)
     seguidor = SeguidorEventos(cfg)
     latencia = cfg["latencia_camara_ms"] / 1000.0
@@ -185,7 +192,9 @@ def main(argv=None):
         rel = ""
         if e.get("img") is not None:
             rel = f"eventos/evento_{e['id']:04d}_{e['tipo']}_t{e['t_pico']:.3f}s.jpg"
-            cv2.imwrite(os.path.join(sesion, rel), componer_evento(e["img"], cal), [cv2.IMWRITE_JPEG_QUALITY, 92])
+            guardar_img(rel, componer_evento(e["img"], cal), 92)
+            if e.get("crudo") is not None:
+                guardar_img(rel.replace(".jpg", "_crudo.jpg"), e["crudo"], 95)
         fila = {
             "id": e["id"], "tipo": e["tipo"], "descripcion": NOMBRES_TIPO.get(e["tipo"], ""),
             "t_inicio_s": float(e["t_inicio"]), "t_fin_s": float(e["t_fin"]),
@@ -272,7 +281,8 @@ def main(argv=None):
                 total = sum(cuenta_tipo.values())
                 anot = dibujar(frame, res, cal, t, f"eventos: {total}   (Q = terminar y crear informe)")
 
-            for e in seguidor.actualizar(t, res, anot if res["anomalias"] else None):
+            for e in seguidor.actualizar(t, res, anot if res["anomalias"] else None,
+                                         frame if res["anomalias"] else None):
                 escribir_evento(e)
 
             tipos = ",".join(sorted({a["tipo"] for a in res["anomalias"]}))
@@ -289,9 +299,9 @@ def main(argv=None):
 
             if toca_img:
                 nombre = f"imagenes/t_{t:010.3f}s.jpg"
-                cv2.imwrite(os.path.join(sesion, nombre), anot, [cv2.IMWRITE_JPEG_QUALITY, 88])
-                if cfg["guardar_crudo"]:
-                    cv2.imwrite(os.path.join(sesion, nombre.replace(".jpg", "_crudo.png")), frame)
+                guardar_img(nombre, anot, 88)
+                if cfg["guardar_crudo"] or frames == 1:
+                    guardar_img(nombre.replace(".jpg", "_crudo.jpg"), frame, 95)
                 fila_m = dict(fila_s)
                 fila_m.update({"hora": hora(inicio, t), "imagen": nombre})
                 w_me.fila(fila_m)
@@ -327,7 +337,7 @@ def main(argv=None):
                     break
                 if k == 32:
                     nombre = f"imagenes/manual_t_{t:010.3f}s.jpg"
-                    cv2.imwrite(os.path.join(sesion, nombre), anot)
+                    guardar_img(nombre, anot, 92)
                     print(f"[{t:9.3f} s] foto manual: {nombre}")
             if args.duracion and t >= args.duracion:
                 break
@@ -348,6 +358,7 @@ def main(argv=None):
         cap.release()
         if ventana:
             cv2.destroyAllWindows()
+        escritor.shutdown(wait=True)
         for w in (w_ev, w_se, w_me, w_pe):
             if w is not None:
                 w.cerrar()

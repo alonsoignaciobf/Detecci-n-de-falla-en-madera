@@ -36,6 +36,7 @@ CONFIG_POR_DEFECTO = {
     "altura_max_mm": 200.0,
     "altura_pieza_mm": None,
     "hueco_max_tope_mm": 20.0,
+    "salto_tope_px": 12,
     "altura_min_pieza_mm": 10.0,
     "grado_ajuste": 2,
     "tolerancia_desvio_px": 3.0,
@@ -355,6 +356,26 @@ class Analizador:
         self.signo = 1 if sig >= 0 else -1
         self.ultimo_desplazamiento_base = 0.0
 
+    def _tope(self, V, X, M):
+        """Índice de la última fila de la pieza, subiendo desde la base. La pieza
+        termina donde la línea se corta mucho (hueco grande) o salta de lado
+        (la línea pasa a la pared o a otro objeto detrás)."""
+        cfg = self.cfg
+        iv = np.where(V)[0]
+        salto = float(cfg.get("salto_tope_px", 12))
+        dx = np.abs(np.diff(X[iv]))
+        dm = np.diff(M[iv])
+        cortes = np.where((dm > cfg["hueco_max_tope_mm"]) | (dx > salto))[0]
+        for j in cortes:
+            if dm[j] > cfg["hueco_max_tope_mm"]:
+                return iv[j]
+            # salto lateral: confirmar que se mantiene (no es un punto suelto)
+            antes = X[iv[max(0, j - 4):j + 1]]
+            despues = X[iv[j + 1:j + 6]]
+            if len(despues) >= 3 and abs(np.median(despues) - np.median(antes)) > salto:
+                return iv[j]
+        return iv[-1]
+
     def analizar(self, frame):
         cfg, cal = self.cfg, self.cal
         x0, y0, w, h = cal.roi
@@ -411,13 +432,7 @@ class Analizador:
         if cfg.get("altura_pieza_mm"):
             tope_mm = float(cfg["altura_pieza_mm"])
         else:
-            iv = np.where(V)[0]
-            tope_i = iv[0]
-            for a, b in zip(iv[:-1], iv[1:]):
-                if M[b] - M[a] > cfg["hueco_max_tope_mm"]:
-                    break
-                tope_i = b
-            tope_mm = M[tope_i]
+            tope_mm = M[self._tope(V, X, M)]
         largo_valido_mm = float(np.sum(V & (M <= tope_mm)) * np.median(mmpf))
         if largo_valido_mm < cfg["altura_min_pieza_mm"]:
             return res
@@ -572,7 +587,7 @@ class SeguidorEventos:
     def _familia(self, tipo):
         return "local" if tipo in LOCALES else tipo
 
-    def actualizar(self, t, res, frame_anotado=None):
+    def actualizar(self, t, res, frame_anotado=None, frame_crudo=None):
         """Devuelve la lista de eventos que se cierran en esta imagen."""
         margen = self.cfg["margen_union_mm"]
         usados = set()
@@ -589,7 +604,7 @@ class SeguidorEventos:
                 ev = {
                     "familia": fam, "t_inicio": t, "t_fin": t, "t_pico": t, "frames": 0,
                     "mm_ini": a["mm_ini"], "mm_fin": a["mm_fin"], "sev_pico": -1,
-                    "tipos": Counter(), "pico": None, "img": None, "sin": 0,
+                    "tipos": Counter(), "pico": None, "img": None, "crudo": None, "sin": 0,
                     "continuidad_min": res["continuidad"],
                 }
                 self.abiertos.append(ev)
@@ -608,6 +623,7 @@ class SeguidorEventos:
                 ev["t_pico"] = t
                 if frame_anotado is not None:
                     ev["img"] = frame_anotado
+                    ev["crudo"] = frame_crudo
         cerrados = []
         quedan = []
         for e in self.abiertos:

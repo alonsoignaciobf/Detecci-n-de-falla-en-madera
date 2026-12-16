@@ -69,6 +69,13 @@ def main():
             print(f"La calibración es de {res[0]}x{res[1]} y la cámara entrega {actual[0]}x{actual[1]}: "
                   "hay que calibrar de nuevo.")
             necesita_cal = True
+        else:
+            from laser_core import Calibracion
+            err = float(max(abs(Calibracion.cargar(ruta_cal).error_puntos_mm())))
+            if err > 2.0:
+                print(f"La calibración anterior tiene marcas que no calzan entre sí (error {err:.1f} mm): "
+                      "hay que calibrar de nuevo.")
+                necesita_cal = True
     if necesita_cal:
         print("\nCalibración guiada: sigue las instrucciones en la ventana del video.")
         if not asistente.ejecutar(cfg, fuente, ruta_cal):
