@@ -248,7 +248,7 @@ def mediana_movil(x, k):
 
 
 def ajuste_ransac(r, x, grado, umbral, rng, iters=80):
-    """Ajuste polinómico robusto x(r). Devuelve función o None."""
+    """Ajuste polinómico robusto x(r) (RANSAC vectorizado). Devuelve función o None."""
     ok = np.isfinite(x)
     rr, xx = r[ok], x[ok]
     n = len(rr)
@@ -256,18 +256,23 @@ def ajuste_ransac(r, x, grado, umbral, rng, iters=80):
         return None
     rm, rs = rr.mean(), max(rr.std(), 1.0)
     u = (rr - rm) / rs
-    mejor, mejor_n = None, -1
-    for _ in range(iters):
-        sel = rng.choice(n, grado + 1, replace=False)
-        try:
-            p = np.polyfit(u[sel], xx[sel], grado)
-        except (np.linalg.LinAlgError, ValueError):
-            continue
-        inl = np.abs(np.polyval(p, u) - xx) < umbral
-        cnt = int(inl.sum())
-        if cnt > mejor_n:
-            mejor, mejor_n = inl, cnt
-    if mejor is None or mejor_n < grado + 3:
+    k = grado + 1
+    # muestras de k puntos distintos (iters x k)
+    sel = np.argsort(rng.random((iters, n)), axis=1)[:, :k] if n <= 2000 else rng.integers(0, n, (iters, k))
+    V = u[sel][:, :, None] ** np.arange(grado, -1, -1)[None, None, :]  # iters x k x k (Vandermonde)
+    b = xx[sel]
+    det = np.linalg.det(V)
+    bueno = np.abs(det) > 1e-9
+    if not bueno.any():
+        return None
+    coef = np.zeros((iters, k))
+    coef[bueno] = np.linalg.solve(V[bueno], b[bueno][:, :, None])[:, :, 0]
+    U = u[None, :] ** np.arange(grado, -1, -1)[:, None]  # k x n
+    pred = coef @ U  # iters x n
+    cnt = (np.abs(pred - xx[None, :]) < umbral).sum(axis=1)
+    cnt[~bueno] = -1
+    mejor = np.abs(pred[int(cnt.argmax())] - xx) < umbral
+    if mejor.sum() < grado + 3:
         return None
     p = np.polyfit(u[mejor], xx[mejor], grado)
     inl = np.abs(np.polyval(p, u) - xx) < umbral * 1.5

@@ -148,6 +148,7 @@ def generar_pdf(carpeta, salida=None):
         ["Duración", _n(res.get("duracion_s"), 3, " s")],
         ["Fuente de imagen", str(res.get("fuente", "-"))],
         ["Imágenes analizadas", str(res.get("frames", "-"))],
+        ["Imágenes perdidas (no alcanzó a analizarlas)", str(res.get("frames_perdidos", 0))],
         ["Imágenes por segundo (promedio)", _n(res.get("fps_medio"), 1)],
         ["Resolución de tiempo (período medio entre imágenes)", _n(res.get("periodo_medio_ms"), 1, " ms")],
         ["Período máximo entre imágenes", _n(res.get("periodo_max_ms"), 1, " ms")],

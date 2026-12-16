@@ -218,6 +218,7 @@ def main():
         print(f"[{t:9.3f} s] {NOMBRES_TIPO[tipo].upper()}")
 
     ventana = not args.sin_ventana
+    ult_vista = -1.0
     try:
         while True:
             if es_archivo:
@@ -262,8 +263,10 @@ def main():
                 cand_n = 0
 
             toca_img = t >= prox_img
+            # la ventana se refresca a ~25 por segundo para no frenar el análisis a 60 fps
+            mostrar = ventana and (t - ult_vista >= 0.04 or t < ult_vista)
             anot = None
-            if res["anomalias"] or toca_img or ventana:
+            if res["anomalias"] or toca_img or mostrar:
                 total = sum(cuenta_tipo.values())
                 anot = dibujar(frame, res, cal, t, f"eventos: {total}")
 
@@ -305,7 +308,8 @@ def main():
                     w_pe.vaciar()
                 prox_img = (math.floor(t / intervalo + 1e-9) + 1) * intervalo
 
-            if ventana:
+            if mostrar:
+                ult_vista = t
                 vis = anot
                 if vis.shape[1] > 1280:
                     s = 1280 / vis.shape[1]

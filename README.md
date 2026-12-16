@@ -167,6 +167,14 @@ veta de la madera produce moteado, así que en la práctica el relieve se mide c
 Para décimas de milímetro haría falta un láser de línea fina enfocable (de medición,
 no de nivelación) y una cámara industrial.
 
+**Más fps.** Con `python listar_camaras.py --modos 1` el programa prueba la cámara en
+1080p, 720p y 480p a 30/60/120 fps con distintas exposiciones y muestra los fps que
+realmente entrega. La mayoría de las webcams USB 1080p llegan a 30 fps en 1080p; algunas
+dan 60 fps en 720p. Más fps = mejor resolución de tiempo (60 fps = 17 ms) pero, si baja
+la resolución, peor resolución de altura (720p ≈ 0,33 mm/px). El análisis toma ~5 ms por
+imagen, así que alcanza para 60 fps; si el informe muestra "imágenes perdidas", usar
+`--sin-ventana`.
+
 **Tiempo.** Cada imagen se sella con el reloj de alta resolución del computador al
 llegar, y se analizan **todas** las imágenes (no solo una por segundo). La resolución del
 tiempo es el período entre imágenes: **33 ms a 30 fps** (una Logitech con poca luz y
