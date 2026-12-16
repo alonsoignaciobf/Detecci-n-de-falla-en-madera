@@ -35,7 +35,7 @@ import cv2
 import numpy as np
 
 from laser_core import (MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
-                        mapa_laser, mediana_movil)
+                        info_camara, mapa_laser, mediana_movil)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VENTANA = "Calibracion (R roi, B base, H altura, L referencia, P profundidad, S guardar, Q salir)"
@@ -161,6 +161,12 @@ def main():
     if not cap.isOpened():
         print("No se pudo abrir la cámara", args.fuente)
         sys.exit(1)
+    w, h, fps = info_camara(cap)
+    pedida = (cfg["camara"]["ancho"], cfg["camara"]["alto"])
+    print(f"Cámara {args.fuente}: {w}x{h} a {fps:.0f} fps")
+    if (w, h) != tuple(pedida):
+        print(f"AVISO: se pidió {pedida[0]}x{pedida[1]} pero la cámara entrega {w}x{h}. "
+              f"Revisa con 'python listar_camaras.py' que sea la cámara correcta.")
     est = Estado(cfg)
     if os.path.isfile(args.salida):
         with open(args.salida, "r", encoding="utf-8") as f:

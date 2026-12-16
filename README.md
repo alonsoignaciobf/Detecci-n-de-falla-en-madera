@@ -75,8 +75,17 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
   plano del láser y **corrida hacia un lado** (si la cámara está justo detrás del láser
   no ve los relieves). Que la zona de medición ocupe lo más posible de la imagen.
 - **Luz**: evitar sol directo o focos sobre la zona. Mejor ambiente algo oscuro.
-- **Cámara Logitech**: el programa pide 1280×720 a 30 fps en MJPG y desactiva el
-  autofoco (si el foco cambia, cambia la escala en mm). Si la línea se ve "quemada"
+- **Cámara USB 1080p**: el programa pide 1920×1080 a 30 fps en MJPG y desactiva el
+  autofoco (si el foco cambia, cambia la escala en mm). Para saber qué número tiene tu
+  cámara y si de verdad entrega 1080p:
+
+  ```
+  python listar_camaras.py
+  ```
+  Muestra cada cámara con su resolución y fps medidos y guarda una foto
+  (`camara_0.jpg`, `camara_1.jpg`...) para reconocerla. Luego usa ese número con
+  `--fuente N` en `calibrar.py` y `monitor.py`. La calibración queda ligada a la
+  resolución: si cambias de resolución o de cámara, hay que volver a calibrar. Si la línea se ve "quemada"
   (blanca) o la imagen sale borrosa por el movimiento, fijar exposición en
   `config.json` → `"camara": {"exposicion": -6}` (en Windows valores de -4 a -8; más
   negativo = más oscuro y menos borroso).
@@ -145,9 +154,10 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 ## 6. Precisión real y límites
 
 **Altura (mm sobre la base).** La resolución es la escala vertical de la cámara: con
-1280×720 y una zona de ~150 mm de alto ocupando 450 píxeles son **~0,33 mm por píxel**.
-Con buena calibración (3+ puntos con patrón preciso) el error típico es de **±0,3 a 0,5 mm**.
-A 1920×1080 o acercando la cámara mejora. El informe muestra la escala y el error de
+1920×1080 y una zona de ~150 mm de alto ocupando 675 píxeles son **~0,22 mm por píxel**
+(a 1280×720 serían ~0,33 mm). Con buena calibración (3+ puntos con patrón preciso) el
+error típico es de **±0,2 a 0,4 mm**. Acercar la cámara para que la pieza llene la
+imagen lo mejora más. El informe muestra la escala y el error de
 calibración de cada sesión.
 
 **Relieve / profundidad.** La posición de la línea se calcula con precisión sub-píxel
@@ -173,6 +183,7 @@ línea; un nudo oscuro puede salir como CORTE si absorbe todo el láser.
 ## Archivos
 
 - `laser_core.py` – extracción de la línea, calibración de altura, detección y eventos.
+- `listar_camaras.py` – identifica las cámaras y su resolución real.
 - `calibrar.py` – calibración interactiva.
 - `monitor.py` – medición en vivo, registro y CSV.
 - `informe.py` – informe PDF.

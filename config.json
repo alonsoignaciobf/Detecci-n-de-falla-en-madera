@@ -31,8 +31,8 @@
   "latencia_camara_ms": 0,
   "csv_excel_es": true,
   "camara": {
-    "ancho": 1280,
-    "alto": 720,
+    "ancho": 1920,
+    "alto": 1080,
     "fps": 30,
     "mjpg": true,
     "buffer": 1,

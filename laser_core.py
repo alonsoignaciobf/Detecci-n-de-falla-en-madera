@@ -56,8 +56,8 @@ CONFIG_POR_DEFECTO = {
     "latencia_camara_ms": 0,
     "csv_excel_es": True,
     "camara": {
-        "ancho": 1280,
-        "alto": 720,
+        "ancho": 1920,
+        "alto": 1080,
         "fps": 30,
         "mjpg": True,
         "buffer": 1,
@@ -689,3 +689,11 @@ def abrir_fuente(fuente, cfg_cam):
     else:
         cap = cv2.VideoCapture(fuente)
     return cap, es_archivo
+
+
+def info_camara(cap):
+    """Resolución y fps que la cámara entregó realmente (pueden diferir de lo pedido)."""
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    return w, h, fps

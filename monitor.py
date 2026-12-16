@@ -27,7 +27,7 @@ import cv2
 import numpy as np
 
 from laser_core import (NOMBRES_TIPO, Analizador, Calibracion, SeguidorEventos, abrir_fuente,
-                        cargar_config, dibujar)
+                        cargar_config, dibujar, info_camara)
 from registro import (COLUMNAS_EVENTOS, COLUMNAS_MEDICIONES, COLUMNAS_PERFIL, COLUMNAS_SERIE,
                       EscritorCSV)
 
@@ -126,6 +126,13 @@ def main():
         print(f"No se pudo abrir la fuente '{args.fuente}'")
         sys.exit(1)
     fps_fuente = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    ancho, alto, _ = info_camara(cap)
+    print(f"Imagen: {ancho}x{alto} a {fps_fuente:.0f} fps (declarados por la fuente)")
+    res_cal = cal.d.get("resolucion")
+    if res_cal and (ancho, alto) != tuple(res_cal):
+        print(f"ERROR: la calibración se hizo a {res_cal[0]}x{res_cal[1]} y la cámara entrega {ancho}x{alto}.")
+        print("Usa la misma resolución (config.json -> camara) o vuelve a calibrar con: python calibrar.py")
+        sys.exit(1)
 
     sesion = os.path.join(args.salida, "sesion_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
     os.makedirs(os.path.join(sesion, "imagenes"), exist_ok=True)
