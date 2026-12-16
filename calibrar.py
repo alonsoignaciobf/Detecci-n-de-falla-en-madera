@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 
 import cv2
 import numpy as np
@@ -249,8 +250,10 @@ def main():
             if est.puntos:
                 print("Borrado:", est.puntos.pop())
         elif k in (ord("c"), ord("C")):
-            if not cap.set(cv2.CAP_PROP_SETTINGS, 1):
-                print("Esta cámara/backend no tiene ventana de ajustes.")
+            # la ventana de ajustes de Windows bloquea a quien la abre: se abre en otro hilo
+            # para que el video siga funcionando
+            threading.Thread(target=lambda: cap.set(cv2.CAP_PROP_SETTINGS, 1), daemon=True).start()
+            print("Ventana de ajustes de la cámara abierta (si no la ves, búscala con Alt+Tab).")
         elif k in (ord("v"), ord("V")):
             cfg["color_laser"] = "rojo" if cfg["color_laser"] == "verde" else "verde"
             print("Color del láser:", cfg["color_laser"])

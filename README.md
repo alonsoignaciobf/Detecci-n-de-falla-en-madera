@@ -90,9 +90,10 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
   (blanca) o la imagen sale borrosa por el movimiento, fijar exposición en
   `config.json` → `"camara": {"exposicion": -6}` (en Windows valores de -4 a -8; más
   negativo = más oscuro y menos borroso).
-  Si la exposición de `config.json` no cambia nada (algunas cámaras lo ignoran), en
-  `calibrar.py` presiona `C` para abrir la ventana de ajustes del driver de la cámara y
-  fija ahí la exposición en manual.
+  Si la exposición de `config.json` no cambia nada (algunas cámaras lo ignoran), abre
+  la ventana de ajustes del driver con `python ajustes_camara.py` (con los otros
+  programas cerrados) o con la tecla `C` dentro de `calibrar.py`, y fija ahí la
+  exposición en manual. Esa ventana a veces se abre detrás: búscala con Alt+Tab.
 - También sirve un celular como cámara IP (app tipo *IP Webcam*):
   `--fuente http://IP_DEL_CELULAR:8080/video`.
 
@@ -197,6 +198,7 @@ línea; un nudo oscuro puede salir como CORTE si absorbe todo el láser.
 
 - `laser_core.py` – extracción de la línea, calibración de altura, detección y eventos.
 - `listar_camaras.py` – identifica las cámaras y su resolución real.
+- `ajustes_camara.py` – abre los ajustes del driver de la cámara (exposición, etc.).
 - `calibrar.py` – calibración interactiva.
 - `monitor.py` – medición en vivo, registro y CSV.
 - `informe.py` – informe PDF.
