@@ -89,6 +89,9 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
   (blanca) o la imagen sale borrosa por el movimiento, fijar exposición en
   `config.json` → `"camara": {"exposicion": -6}` (en Windows valores de -4 a -8; más
   negativo = más oscuro y menos borroso).
+  Si la exposición de `config.json` no cambia nada (algunas cámaras lo ignoran), en
+  `calibrar.py` presiona `C` para abrir la ventana de ajustes del driver de la cámara y
+  fija ahí la exposición en manual.
 - También sirve un celular como cámara IP (app tipo *IP Webcam*):
   `--fuente http://IP_DEL_CELULAR:8080/video`.
 

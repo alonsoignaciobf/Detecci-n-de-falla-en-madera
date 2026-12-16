@@ -22,6 +22,8 @@ Pasos (teclas con la ventana de video seleccionada):
      luego pon una lámina de espesor conocido (por ejemplo 3 mm) donde cae la línea,
      presiona P otra vez y escribe el espesor.  Así el informe da profundidad en mm
      y sabe hacia qué lado "sobresale".
+  C  Abrir la ventana de ajustes de la cámara (Windows): exposición manual, ganancia,
+     enfoque, etc. Lo que se ajuste ahí queda guardado en el driver de la cámara.
   V  Cambiar color del láser (verde / rojo).
   S  Guardar calibracion.json.
   Q  Salir.
@@ -246,6 +248,9 @@ def main():
         elif k in (ord("u"), ord("U")):
             if est.puntos:
                 print("Borrado:", est.puntos.pop())
+        elif k in (ord("c"), ord("C")):
+            if not cap.set(cv2.CAP_PROP_SETTINGS, 1):
+                print("Esta cámara/backend no tiene ventana de ajustes.")
         elif k in (ord("v"), ord("V")):
             cfg["color_laser"] = "rojo" if cfg["color_laser"] == "verde" else "verde"
             print("Color del láser:", cfg["color_laser"])
