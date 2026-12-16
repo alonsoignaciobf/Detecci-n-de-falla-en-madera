@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+sesiones/
+prueba/
+.venv/
+venv/
