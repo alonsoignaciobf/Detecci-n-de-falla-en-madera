@@ -6,6 +6,7 @@
   "ventana_centroide_px": 6,
   "suavizado_filas": 5,
   "altura_min_mm": 3.0,
+  "fraccion_fila_horizontal": 0.35,
   "altura_max_mm": 200.0,
   "altura_pieza_mm": null,
   "hueco_max_tope_mm": 20.0,

@@ -67,7 +67,8 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
   justo donde pasan los defectos, y la línea **horizontal** marca la base. Para que la
   línea horizontal quede exactamente en la base (0 mm), el nivel debe estar a la altura
   de la superficie del eje/cinta. Si no se puede, la base se marca a mano en la
-  calibración (tecla `M`) y se pone `"auto_anclar_base": false`.
+  calibración (tecla `M` en vez de `B`). Si la línea horizontal cruza la madera más
+  arriba, el programa ignora esas pocas filas (no las cuenta como corte).
   Montarlo en un soporte firme **separado** de la máquina: el péndulo autonivelante
   vibra con la máquina y eso mueve la línea. Distancia recomendada 0,4–1 m (la línea
   se engruesa con la distancia).
@@ -147,6 +148,7 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 | `caida_intensidad` | bajo esta fracción del brillo normal se marca MANCHA |
 | `escalon_min_mm` | desplazamientos más largos que esto se llaman ESCALON |
 | `altura_min_mm` | se ignora lo que está bajo esta altura (el cruce con la línea base) |
+| `fraccion_fila_horizontal` | filas donde el láser ocupa más de esta fracción del ancho se ignoran (línea horizontal) |
 | `altura_pieza_mm` | altura fija de la pieza; `null` = la mide sola |
 | `frames_min_evento` | imágenes seguidas necesarias para registrar un evento (filtra ruido) |
 | `frames_cierre_evento` | imágenes sin la falla para darla por terminada |

@@ -31,6 +31,7 @@ CONFIG_POR_DEFECTO = {
     "ventana_centroide_px": 6,
     "suavizado_filas": 5,
     "altura_min_mm": 3.0,
+    "fraccion_fila_horizontal": 0.35,
     "altura_max_mm": 200.0,
     "altura_pieza_mm": None,
     "hueco_max_tope_mm": 20.0,
@@ -355,8 +356,16 @@ class Analizador:
         cfg, cal = self.cfg, self.cal
         x0, y0, w, h = cal.roi
         roi = frame[y0:y0 + h, x0:x0 + w]
-        I, _, C = mapa_laser(roi, cfg)
+        I, mask, C = mapa_laser(roi, cfg)
         x_loc, inten, ancho, valida = extraer_linea(I, cfg, C)
+        # filas cruzadas por la línea láser HORIZONTAL (u otro reflejo ancho): no se miden
+        # ni cuentan como corte
+        ancha = (mask > 0).mean(axis=1) > float(cfg.get("fraccion_fila_horizontal", 0.35))
+        if ancha.any():
+            ancha = np.convolve(ancha.astype(np.float32), np.ones(7, np.float32), "same") > 0
+            x_loc = x_loc.copy()
+            x_loc[ancha] = np.nan
+            valida = valida & ~ancha
         filas = np.arange(h, dtype=np.float64) + y0
         x = x_loc + x0
 
@@ -381,6 +390,7 @@ class Analizador:
         X = mediana_movil(x[idxs], int(cfg["suavizado_filas"]))
         V = np.isfinite(X)
         IN = inten[idxs]
+        IG = ancha[idxs]
         mmpf = cal.mapa.mm_por_fila(F)
 
         res = {
@@ -418,10 +428,10 @@ class Analizador:
         n = int(en_rango.sum())
         if n < 10:
             return res
-        F, M, X, V, IN, mmpf = F[:n], M[:n], X[:n], V[:n], IN[:n], mmpf[:n]
+        F, M, X, V, IN, mmpf, IG = F[:n], M[:n], X[:n], V[:n], IN[:n], mmpf[:n], IG[:n]
         res.update(filas=F, mm=M, x=X, valida=V)
         res["rango"] = (float(M[0]), float(M[-1]))
-        res["continuidad"] = float(V.mean())
+        res["continuidad"] = float(V.sum() / max(1, (~IG).sum()))
 
         # --- línea "sana" y desviaciones ---
         # La forma de la línea sobre una pieza recta (linea_referencia de la
@@ -490,7 +500,7 @@ class Analizador:
 
         # CORTE: la línea desaparece
         min_hueco_filas = max(1, int(round(cfg["hueco_min_mm"] / np.median(mmpf))))
-        for a, b in segmentos(~V):
+        for a, b in segmentos(~V & ~IG):
             if b - a + 1 >= min_hueco_filas:
                 largo = (b - a + 1) * float(np.median(mmpf))
                 nueva("CORTE", a, b, (a + b) // 2, np.nan, 1.0 + largo / cfg["hueco_min_mm"])
