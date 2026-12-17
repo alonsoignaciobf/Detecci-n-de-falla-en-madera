@@ -105,12 +105,12 @@ def _grafico(serie, eventos, ancho, alto, clave, titulo, unidad, absoluto=False)
     for (t, _), v in zip(pts, vals):
         if v is None or not math.isfinite(v):
             if len(tramo) > 1:
-                d.add(PolyLine(tramo, strokeColor=colors.HexColor("#1f4e79"), strokeWidth=0.7))
+                d.add(PolyLine(tramo, strokeColor=colors.black, strokeWidth=0.6))
             tramo = []
             continue
         tramo += [X(t), Y(min(v, vmax))]
     if len(tramo) > 3:
-        d.add(PolyLine(tramo, strokeColor=colors.HexColor("#1f4e79"), strokeWidth=0.7))
+        d.add(PolyLine(tramo, strokeColor=colors.black, strokeWidth=0.6))
     d.add(String(4, m_inf + H / 2, unidad, fontSize=7))
     return d
 
@@ -145,8 +145,8 @@ def generar_pdf(carpeta, salida=None):
 
     estilo_tabla = TableStyle([
         ("FONTSIZE", (0, 0), (-1, -1), 7.5),
-        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#bbbbbb")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef5")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ])
@@ -224,10 +224,7 @@ def generar_pdf(carpeta, salida=None):
                           _n(e.get("profundidad_mm"), 2), _n(e.get("continuidad_min_pct"), 0)])
         cw = [0.04, 0.14, 0.09, 0.09, 0.08, 0.12, 0.14, 0.08, 0.08, 0.07, 0.07]
         t = Table(filas, colWidths=[ancho * c for c in cw], repeatRows=1)
-        st = TableStyle(estilo_tabla.getCommands())
-        for i, e in enumerate(eventos, start=1):
-            st.add("TEXTCOLOR", (1, i), (1, i), COLOR_TIPO.get(e["tipo"], colors.black))
-        t.setStyle(st)
+        t.setStyle(estilo_tabla)
         h.append(t)
     else:
         h.append(Paragraph("Sin eventos.", p))
@@ -267,7 +264,7 @@ def generar_pdf(carpeta, salida=None):
             col = [Paragraph(s, peq) for s in info]
             t = Table([[img, col]], colWidths=[w + 6, ancho - w - 6])
             t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                   ("BOX", (0, 0), (-1, -1), 0.4, COLOR_TIPO.get(e["tipo"], colors.grey))]))
+                                   ("BOX", (0, 0), (-1, -1), 0.5, colors.black)]))
             h.append(KeepTogether([t, Spacer(1, 8)]))
 
     h.append(Spacer(1, 10))
