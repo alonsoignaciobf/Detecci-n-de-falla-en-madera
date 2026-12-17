@@ -7,8 +7,8 @@ se inicia el programa) y **a qué altura en mm sobre la base** aparece cada fall
 | Tipo | Qué ve el programa | Falla típica |
 |---|---|---|
 | `CORTE` | la línea láser desaparece en un tramo | hoyo, grieta, quiebre, nudo saltado |
-| `QUIEBRE` | la línea da un salto lateral brusco, o se debilita / se abre en pocos mm | quiebre milimétrico, grieta fina, canto, nudo oscuro |
-| `DESVIO` | la línea se sale de su recta en un tramo (sin calibrar el sentido) | nudo, protuberancia, hendidura |
+| `QUIEBRE` | la línea da un salto lateral brusco, o se debilita / se abre en pocos mm. Se marca aunque el salto ya estuviera en la pieza al calibrar | quiebre milimétrico, grieta fina, canto, hoyo, nudo oscuro |
+| `DESVIO` | la línea se sale de su recta en un tramo corto, sin cortarse de golpe (sin calibrar el sentido) | nudo, protuberancia, hendidura |
 | `SOBRESALE` / `HUNDIMIENTO` | igual que DESVIO, cuando se calibró hacia qué lado es "sobresale" (`calibrar.py`, tecla P) | nudo, astilla levantada / hendidura |
 | `ESCALON` | desplazamiento largo o que llega al borde | desnivel, mal corte, pieza mal apoyada |
 | `CURVATURA` | toda la línea se arquea | pieza curvada, torcida o combada |

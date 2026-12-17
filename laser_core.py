@@ -364,11 +364,13 @@ def filas_linea_horizontal(roi, C, x_linea, cfg):
         b = roi[filas_c][:, cols].astype(np.int16)
         cr = cresta[filas_c]
         dom = (b[:, :, 2] - b[:, :, 1]) if cfg["color_laser"] == "rojo" else (b[:, :, 1] - b[:, :, 2])
-        sat = np.maximum(np.maximum(b[:, :, 0], b[:, :, 1]), b[:, :, 2]) >= 235
+        # saturada de verdad (casi 255): el canto claro de una tabla llega a ~240
+        # pero no a 250, y no tiene el color del láser
+        sat = np.maximum(np.maximum(b[:, :, 0], b[:, :, 1]), b[:, :, 2]) >= 250
         n = np.maximum(cr.sum(axis=1), 1)
         dom_m = (dom * cr).sum(axis=1) / n
         sat_f = (sat & cr).sum(axis=1) / n
-        es[filas_c] = (sat_f >= 0.5) | (dom_m >= 12)
+        es[filas_c] = (sat_f >= 0.3) | (dom_m >= 12)
     # alrededor de la franja el brillo (destello) deforma la línea vertical: se deja
     # un margen proporcional al grosor de la franja (una línea gruesa destella más)
     out = es.copy()
@@ -698,7 +700,9 @@ class Analizador:
                 arriba = Xv[j + 1:]
                 if len(arriba) < 5:
                     break
-                antes = float(np.median(Xv[max(0, j - 9):j + 1]))
+                # posición de la línea en un tramo largo bajo el salto (un hoyo justo
+                # debajo no debe contar como "antes")
+                antes = float(np.median(Xv[max(0, j - 120):j + 1]))
                 med_a = float(np.median(arriba))
                 if abs(med_a - antes) > salto and np.mean(np.abs(arriba - med_a) < 0.5 * salto) >= 0.7:
                     return iv[j]
@@ -889,6 +893,31 @@ class Analizador:
         # donde la línea se ve más ancha (destellos) su posición es menos precisa
         f_ancho = np.clip(np.nan_to_num(mediana_local(np.where(V, AN, np.nan), 15, 3), nan=an_med) / max(an_med, 3.0), 1.0, 3.0)
 
+        # QUIEBRE: la línea da un salto lateral brusco en pocos mm (grieta, canto,
+        # quiebre milimétrico). Compara la posición justo arriba y justo abajo de
+        # cada fila; un cambio suave (pieza inclinada, lente) no cuenta.
+        umq = float(cfg.get("quiebre_px", 2.0))
+        salto = np.full(n, np.nan)
+        completo = np.zeros(n, bool)
+        if ajuste is not None and n > 2 * kq + 3 and umq > 0:
+            r = X - ajuste
+            ok_r = np.isfinite(r)
+            if ok_r.sum() > 20:
+                sig_r = 1.4826 * float(np.median(np.abs(r[ok_r] - np.median(r[ok_r]))))
+                umq = max(umq, 4.0 * sig_r)
+            if usa_ref and len(F) > 10:
+                # un salto brusco que ya estaba en la pieza de calibración (un canto,
+                # una tabla delante de otra) también es un quiebre: aquí la referencia
+                # solo corrige su parte suave (lente, inclinación del láser)
+                fn = (F - F.mean()) / max(1.0, float(np.ptp(F)))
+                forma_suave = np.polyval(np.polyfit(fn, forma, 3), fn)
+                r = r + (forma - forma_suave)
+            win = np.lib.stride_tricks.sliding_window_view(np.pad(r, kq, constant_values=np.nan), kq)
+            abajo = win[:n]            # filas i-kq .. i-1
+            arriba_ = win[kq + 1:kq + 1 + n]  # filas i+1 .. i+kq
+            completo = np.isfinite(abajo).all(axis=1) & np.isfinite(arriba_).all(axis=1) & V
+            salto[completo] = np.median(arriba_[completo], axis=1) - np.median(abajo[completo], axis=1)
+
         # SOBRESALE / HUNDIMIENTO (o DESVIO) / ESCALON: la línea se desplaza
         zona_desvio = np.zeros(n, bool)
         if ajuste is not None:
@@ -906,28 +935,18 @@ class Analizador:
                     tipo = "ESCALON"
                 elif not self.signo_conocido:
                     tipo = "DESVIO"
+                    # si adentro la línea se corta de lado de golpe, es un quiebre
+                    sq = salto[max(0, a - kq):min(n, b + kq + 1)]
+                    if np.isfinite(sq).any() and np.nanmax(np.abs(sq)) >= umq * float(np.max(f_ancho[a:b + 1])):
+                        tipo = "QUIEBRE"
                 else:
                     tipo = "SOBRESALE" if val * self.signo > 0 else "HUNDIMIENTO"
                 nueva(tipo, a, b, ip, val, abs(val) / tol, {"direccion": self._direccion(val)})
                 zona_desvio[max(0, a - 2 * kq):min(n, b + 2 * kq + 1)] = True
 
-        # QUIEBRE: la línea da un salto lateral brusco en pocos mm (grieta, canto,
-        # quiebre milimétrico). Compara la posición justo arriba y justo abajo de
-        # cada fila; un cambio suave (pieza inclinada, lente) no cuenta.
-        umq = float(cfg.get("quiebre_px", 2.0))
-        if ajuste is not None and n > 2 * kq + 3 and umq > 0:
-            r = X - ajuste
-            ok_r = np.isfinite(r)
-            if ok_r.sum() > 20:
-                sig_r = 1.4826 * float(np.median(np.abs(r[ok_r] - np.median(r[ok_r]))))
-                umq = max(umq, 4.0 * sig_r)
-            win = np.lib.stride_tricks.sliding_window_view(np.pad(r, kq, constant_values=np.nan), kq)
-            abajo = win[:n]            # filas i-kq .. i-1
-            arriba_ = win[kq + 1:kq + 1 + n]  # filas i+1 .. i+kq
-            completo = np.isfinite(abajo).all(axis=1) & np.isfinite(arriba_).all(axis=1) & V
-            salto = np.full(n, np.nan)
-            salto[completo] = np.median(arriba_[completo], axis=1) - np.median(abajo[completo], axis=1)
-            # los bordes de un desvío ya informado no se repiten como quiebre
+        # QUIEBRE por salto brusco fuera de los desvíos ya informados (sus bordes
+        # no se repiten como quiebre)
+        if completo.any():
             brusco = completo & ~zona_desvio & (np.abs(np.nan_to_num(salto)) >= umq * f_ancho)
             for a, b in unir_segmentos(segmentos(brusco), kq):
                 ip = a + int(np.nanargmax(np.abs(salto[a:b + 1])))
