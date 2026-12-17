@@ -36,7 +36,7 @@ import sys
 import cv2
 import numpy as np
 
-from laser_core import (MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
+from laser_core import (codificar_escena, MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
                         info_camara, mapa_laser, mediana_movil)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -302,6 +302,7 @@ def main():
                 print("Falta: zona (R), base (B) y al menos un punto de altura (H).")
                 continue
             d = est.a_dict((frame.shape[1], frame.shape[0]))
+            d["escena"] = codificar_escena(frame)
             mapa = MapaAltura.ajustar(d["puntos_altura"])
             p = np.asarray(d["puntos_altura"])
             err = mapa.mm(p[:, 0]) - p[:, 1]

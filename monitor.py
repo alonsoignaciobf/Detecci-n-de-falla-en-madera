@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 import cv2
 import numpy as np
 
-from laser_core import (NOMBRES_TIPO, Analizador, Calibracion, SeguidorEventos, abrir_fuente,
+from laser_core import (NOMBRES_TIPO, Analizador, Calibracion, SeguidorEventos, VerificadorEscena, abrir_fuente,
                         cargar_config, dibujar, info_camara)
 from registro import (COLUMNAS_EVENTOS, COLUMNAS_MEDICIONES, COLUMNAS_PERFIL, COLUMNAS_SERIE,
                       EscritorCSV)
@@ -148,7 +148,8 @@ def main(argv=None):
     w_me = EscritorCSV(os.path.join(sesion, "mediciones.csv"), COLUMNAS_MEDICIONES, xl)
     w_pe = EscritorCSV(os.path.join(sesion, "perfiles.csv"), COLUMNAS_PERFIL, xl) if cfg["guardar_perfil"] else None
     with open(os.path.join(sesion, "config_usada.json"), "w", encoding="utf-8") as fo:
-        json.dump({"config": cfg, "calibracion": cal.d}, fo, indent=2, ensure_ascii=False)
+        json.dump({"config": cfg, "calibracion": {k: v for k, v in cal.d.items() if k != "escena"}},
+                  fo, indent=2, ensure_ascii=False)
 
     # las imágenes se guardan en segundo plano para no frenar el análisis
     escritor = ThreadPoolExecutor(max_workers=2)
@@ -158,6 +159,10 @@ def main(argv=None):
 
     analizador = Analizador(cal, cfg)
     seguidor = SeguidorEventos(cfg)
+    verificador = VerificadorEscena(cal, cfg)
+    foto_ok = None  # estado de los eventos en la última revisión con la cámara en su lugar
+    if cal.escena is None:
+        print("Aviso: la calibración no tiene la imagen de la escena; no se podrá detectar si la cámara se mueve.")
     latencia = cfg["latencia_camara_ms"] / 1000.0
     intervalo = float(cfg["intervalo_imagen_s"])
     vel = float(cfg["velocidad_cinta_mm_s"] or 0)
@@ -189,6 +194,7 @@ def main(argv=None):
     ultimos = []  # textos de los últimos eventos, para la pantalla
     n_saturadas = 0
     n_inestables = 0
+    n_movida = 0
 
     filas_cal = np.linspace(cal.roi[1], cal.roi[1] + cal.roi[3], 50)
     mmpf_cal = cal.mapa.mm_por_fila(filas_cal)
@@ -207,6 +213,7 @@ def main(argv=None):
             "frames_perdidos": perdidas,
             "frames_saturados": n_saturadas,
             "frames_ajustando_luz": n_inestables,
+            "frames_camara_movida": n_movida,
             "fps_medio": float(1.0 / np.nanmean(per)) if periodos else None,
             "periodo_medio_ms": float(1000 * np.nanmean(per)) if periodos else None,
             "periodo_max_ms": float(1000 * np.nanmax(per)) if periodos else None,
@@ -297,8 +304,28 @@ def main(argv=None):
             t_prev = t
             ultimo_t = t
 
+            revisa = t >= verificador.proxima
+            if verificador.revisar(t, frame):
+                analizador.camara_movida = verificador.movida
+                if verificador.movida:
+                    # lo visto antes del movimiento vale; lo que se midió desde que se
+                    # movió (mientras se confirmaba) no: se vuelve a la última revisión buena
+                    if foto_ok is not None:
+                        seguidor.volver_a(foto_ok)
+                    t_mov = verificador.t_cambio if verificador.t_cambio is not None else t
+                    for e in seguidor.cerrar_hasta(t_mov):
+                        escribir_evento(e)
+                    dx, dy, resp = verificador.ultimo
+                    print(f"[{t:9.3f} s] LA CÁMARA SE MOVIÓ (desplazamiento {dx:+.0f}, {dy:+.0f} px). "
+                          "No se mide hasta que vuelva a su lugar. Termina con Q y ejecuta RECALIBRAR.bat.")
+                else:
+                    print(f"[{t:9.3f} s] La cámara volvió a su posición: se sigue midiendo.")
+            if revisa and verificador.cal.escena is not None:
+                foto_ok = seguidor.foto() if (not verificador.movida and verificador.seguidas == 0) else foto_ok
             res = analizador.analizar(frame)
-            if res.get("saturada"):
+            if res.get("camara_movida"):
+                n_movida += 1
+            elif res.get("saturada"):
                 n_saturadas += 1
             elif res.get("inestable"):
                 n_inestables += 1
@@ -341,7 +368,8 @@ def main(argv=None):
                 "altura_max_desvio_mm": f(res["mm_max_dev"]), "curvatura_px": f(res["curvatura_px"]),
                 "desplazamiento_px": f(res["desplazamiento_px"]), "desp_base_px": f(res["desp_base_px"]),
                 "n_anomalias": len(res["anomalias"]), "tipos": tipos,
-                "estado_imagen": "saturada" if res.get("saturada") else ("ajustando_luz" if res.get("inestable") else "ok"),
+                "estado_imagen": ("camara_movida" if res.get("camara_movida") else "saturada" if res.get("saturada")
+                                  else "ajustando_luz" if res.get("inestable") else "ok"),
             }
             w_se.fila(fila_s)
 

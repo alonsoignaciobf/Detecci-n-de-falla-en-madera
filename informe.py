@@ -135,6 +135,9 @@ def generar_pdf(carpeta, salida=None):
     h = []
     h.append(Paragraph("Informe de inspección láser de madera", h1))
     h.append(Paragraph(f"Sesión <b>{os.path.basename(os.path.abspath(carpeta))}</b>", p))
+    if res.get("frames_camara_movida"):
+        h.append(Paragraph("<font color='#d62728'>La cámara se movió durante la medición: esas imágenes no "
+                           "se midieron. Hay que calibrar de nuevo (RECALIBRAR.bat).</font>", p))
     if res.get("terminada") is False:
         h.append(Paragraph("<font color='#d62728'>El programa se cerró sin presionar Q: este informe "
                            "incluye lo medido hasta el último segundo guardado.</font>", p))
@@ -158,6 +161,7 @@ def generar_pdf(carpeta, salida=None):
         ["Imágenes perdidas (no alcanzó a analizarlas)", str(res.get("frames_perdidos", 0))],
         ["Imágenes no medidas por exceso de luz / cámara ajustando la luz",
          f"{res.get('frames_saturados', 0)} / {res.get('frames_ajustando_luz', 0)}"],
+        ["Imágenes no medidas porque la cámara se movió", str(res.get("frames_camara_movida", 0))],
         ["Imágenes por segundo (promedio)", _n(res.get("fps_medio"), 1)],
         ["Resolución de tiempo (período medio entre imágenes)", _n(res.get("periodo_medio_ms"), 1, " ms")],
         ["Período máximo entre imágenes", _n(res.get("periodo_max_ms"), 1, " ms")],

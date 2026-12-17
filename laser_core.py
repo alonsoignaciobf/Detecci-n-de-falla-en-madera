@@ -25,7 +25,7 @@ import numpy as np
 # Configuración
 # --------------------------------------------------------------------------
 
-VERSION_CONFIG = 2
+VERSION_CONFIG = 3
 
 CONFIG_POR_DEFECTO = {
     "version_config": VERSION_CONFIG,
@@ -39,6 +39,7 @@ CONFIG_POR_DEFECTO = {
     "altura_min_mm": 3.0,
     "brillo_relativo_min": 0.25,
     "fraccion_fila_horizontal": 0.5,
+    "ancho_busqueda_horizontal_px": 150,
     "margen_linea_horizontal_px": 4,
     "factor_margen_horizontal": 1.0,
     "fraccion_saturada_max": 0.25,
@@ -47,7 +48,7 @@ CONFIG_POR_DEFECTO = {
     "altura_max_mm": None,
     "altura_pieza_mm": None,
     "hueco_max_tope_mm": 20.0,
-    "salto_tope_px": 0,
+    "salto_tope_px": 30,
     "altura_min_pieza_mm": 10.0,
     "grado_ajuste": 2,
     "tolerancia_desvio_px": 5.0,
@@ -67,6 +68,7 @@ CONFIG_POR_DEFECTO = {
     "signo_sobresale": 1,
     "auto_anclar_base": True,
     "frames_cierre_evento": 3,
+    "tiempo_cierre_evento_s": 1.0,
     "frames_min_evento": 3,
     "fraccion_min_evento": 0.6,
     "margen_union_mm": 5.0,
@@ -91,6 +93,10 @@ CONFIG_POR_DEFECTO = {
         "enfoque": None,
     },
     "camara_ajustada": False,
+    "camara_movida_px": 8.0,
+    "camara_movida_respuesta": 0.05,
+    "camara_movida_respuesta_segura": 0.02,
+    "segundos_escena_distinta": 5.0,
 }
 
 NOMBRES_TIPO = {
@@ -129,6 +135,9 @@ MIGRACION_V2 = {
     "frames_min_evento": 3,
     "quiebre_px": 4.0,
 }
+MIGRACION_V3 = {
+    "salto_tope_px": 30,             # ahora: la línea pasa a la pared detrás de la pieza
+}
 
 
 def _mezclar(base, extra):
@@ -148,8 +157,11 @@ def cargar_config(ruta=None):
     if ruta and os.path.isfile(ruta):
         with open(ruta, "r", encoding="utf-8") as f:
             leido = json.load(f)
-        if int(leido.get("version_config", 1) or 1) < 2:
+        v = int(leido.get("version_config", 1) or 1)
+        if v < 2:
             leido.update(MIGRACION_V2)
+        if v < 3:
+            leido.update(MIGRACION_V3)
         leido["version_config"] = VERSION_CONFIG
         cfg = _mezclar(cfg, leido)
     return cfg
@@ -210,6 +222,7 @@ class Calibracion:
         self.k_prof = d.get("mm_por_px_profundidad")
         self.signo = d.get("signo_sobresale")
         self._forma = self._ajustar_forma()
+        self.escena = decodificar_escena(d.get("escena"))
 
     def _ajustar_forma(self, ventana=61):
         """Forma de la línea de referencia SIN sus detalles cortos: se queda con la
@@ -335,7 +348,10 @@ def filas_linea_horizontal(roi, C, x_linea, cfg):
     H, W = C.shape
     cols = np.ones(W, bool)
     if x_linea is not None and np.isfinite(x_linea):
-        cols[max(0, int(x_linea) - 25):min(W, int(x_linea) + 26)] = False
+        # la línea horizontal cruza la pieza junto a la línea vertical: se mira una
+        # franja a cada lado (así un rectángulo ancho no la hace pasar por "corta")
+        cc = np.abs(np.arange(W) - float(x_linea))
+        cols = (cc > 25) & (cc <= float(cfg.get("ancho_busqueda_horizontal_px", 150)))
     if cols.sum() < 10:
         cols[:] = True
     Cv = C - cv2.morphologyEx(C, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, 31)))
@@ -515,6 +531,130 @@ def detectar_fila_base(C, x_linea_local, fila_aprox_local, banda, excluir=12):
 # Análisis de una imagen
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Escena de la calibración: para darse cuenta si la cámara se movió
+# --------------------------------------------------------------------------
+
+TAM_ESCENA = (480, 270)
+
+
+def escena_de(frame):
+    """Imagen chica en gris de la escena (se guarda en la calibración)."""
+    g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    return cv2.resize(g, TAM_ESCENA, interpolation=cv2.INTER_AREA)
+
+
+def codificar_escena(frame):
+    import base64
+    ok, buf = cv2.imencode(".png", escena_de(frame))
+    return {"ancho": int(frame.shape[1]), "alto": int(frame.shape[0]),
+            "png_base64": base64.b64encode(buf.tobytes()).decode("ascii")}
+
+
+def decodificar_escena(d):
+    if not d or not d.get("png_base64"):
+        return None
+    import base64
+    try:
+        buf = np.frombuffer(base64.b64decode(d["png_base64"]), np.uint8)
+        g = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+    except Exception:
+        return None
+    if g is None:
+        return None
+    return {"img": g, "ancho": int(d.get("ancho", 0)), "alto": int(d.get("alto", 0))}
+
+
+def _preparar_escena(g, roi_chico):
+    g = g.astype(np.float32)
+    g = g - cv2.GaussianBlur(g, (0, 0), 8)  # sin la iluminación general
+    if roi_chico is not None:
+        # la zona donde pasa la madera cambia siempre: no se usa para comparar
+        x, y, w, h = roi_chico
+        g[max(0, y):max(0, y + h), max(0, x):max(0, x + w)] = 0.0
+    return g / (float(g.std()) + 1e-6)
+
+
+def comparar_escena(cal, frame):
+    """Desplazamiento (dx, dy en píxeles de la imagen completa) y parecido (0 a 1)
+    entre la escena de la calibración y esta imagen. None si no hay escena guardada."""
+    esc = cal.escena
+    if esc is None:
+        return None
+    H, W = frame.shape[:2]
+    fx, fy = TAM_ESCENA[0] / float(W), TAM_ESCENA[1] / float(H)
+    x0, y0, w, h = cal.roi
+    m = 10
+    roi_chico = (int(x0 * fx) - m, int(y0 * fy) - m, int(w * fx) + 2 * m, int(h * fy) + 2 * m)
+    a = _preparar_escena(esc["img"], roi_chico)
+    b = _preparar_escena(escena_de(frame), roi_chico)
+    ventana = cv2.createHanningWindow(TAM_ESCENA, cv2.CV_32F)
+    (dx, dy), resp = cv2.phaseCorrelate(a, b, ventana)
+    return dx / fx, dy / fy, float(resp)
+
+
+def camara_movida(cfg, r):
+    """True si la comparación de escena indica que la cámara se movió."""
+    if r is None:
+        return False
+    dx, dy, resp = r
+    return (resp < float(cfg.get("camara_movida_respuesta", 0.05))
+            or float(np.hypot(dx, dy)) > float(cfg.get("camara_movida_px", 8.0)))
+
+
+def desplazamiento_seguro(cfg, r):
+    """True si la cámara se movió sin duda: la escena calza pero corrida, o no se
+    parece en nada. Si solo se parece poco, puede ser una pieza grande tapando el
+    fondo, y conviene esperar un poco antes de dejar de medir."""
+    if r is None:
+        return False
+    dx, dy, resp = r
+    if resp < float(cfg.get("camara_movida_respuesta_segura", 0.02)):
+        return True  # no se parece en nada: la cámara apunta a otro lado
+    return (resp >= float(cfg.get("camara_movida_respuesta", 0.05))
+            and float(np.hypot(dx, dy)) > float(cfg.get("camara_movida_px", 8.0)))
+
+
+class VerificadorEscena:
+    """Revisa cada cierto tiempo si la cámara se movió desde la calibración. Cambia
+    de estado después de 2 revisiones seguidas que lo confirman (1 s). Si la escena
+    solo dejó de parecerse, sin un corrimiento claro (por ejemplo una pieza muy
+    grande tapa casi todo el fondo), espera 'segundos_escena_distinta' antes de
+    dejar de medir."""
+
+    def __init__(self, cal, cfg, intervalo_s=0.5):
+        self.cal, self.cfg = cal, cfg
+        self.intervalo = intervalo_s
+        self.proxima = -1e9
+        self.movida = False
+        self.seguidas = 0
+        self.ultimo = None
+        self.t_cambio = None
+
+    def revisar(self, t, frame):
+        """Devuelve True si cambió el estado (se movió o volvió a su lugar)."""
+        if self.cal.escena is None or t < self.proxima:
+            return False
+        self.proxima = t + self.intervalo
+        self.ultimo = comparar_escena(self.cal, frame)
+        if camara_movida(self.cfg, self.ultimo) != self.movida:
+            if self.seguidas == 0:
+                # el cambio ocurrió entre la revisión anterior y esta
+                self.t_cambio = t - self.intervalo
+            self.seguidas += 1
+            necesarias = 2
+            if not self.movida and not desplazamiento_seguro(self.cfg, self.ultimo):
+                seg = float(self.cfg.get("segundos_escena_distinta", 5.0))
+                necesarias = max(2, int(round(seg / self.intervalo)))
+            if self.seguidas >= necesarias:
+                self.movida = not self.movida
+                self.seguidas = 0
+                return True
+        else:
+            self.seguidas = 0
+        return False
+
+
 class Analizador:
     def __init__(self, cal, cfg):
         self.cal = cal
@@ -528,6 +668,7 @@ class Analizador:
         self.signo = 1 if sig >= 0 else -1
         self.ultimo_desplazamiento_base = 0.0
         self.brillos = deque(maxlen=int(cfg.get("frames_estabilidad", 8)))
+        self.camara_movida = False  # lo fija el monitor con VerificadorEscena
 
     def _direccion(self, val):
         if not self.signo_conocido:
@@ -536,26 +677,32 @@ class Analizador:
 
     def _tope(self, V, X, M):
         """Índice de la última fila de la pieza, subiendo desde la base. La pieza
-        termina donde la línea se corta mucho (hueco grande) o salta de lado
-        (la línea pasa a la pared o a otro objeto detrás)."""
+        termina donde la línea se corta mucho (hueco grande) o donde la línea se va
+        de lado y SIGUE así hasta arriba (pasó a la pared u otro objeto detrás).
+        Un desvío que vuelve a su lugar (hoyo, nudo) no termina la pieza."""
         cfg = self.cfg
         iv = np.where(V)[0]
-        salto = float(cfg.get("salto_tope_px", 0) or 0)
         dm = np.diff(M[iv])
-        if salto > 0:
-            dx = np.abs(np.diff(X[iv]))
-            cortes = np.where((dm > cfg["hueco_max_tope_mm"]) | (dx > salto))[0]
-        else:
-            cortes = np.where(dm > cfg["hueco_max_tope_mm"])[0]
-        for j in cortes:
-            if dm[j] > cfg["hueco_max_tope_mm"]:
-                return iv[j]
-            # salto lateral: confirmar que se mantiene (no es un punto suelto)
-            antes = X[iv[max(0, j - 4):j + 1]]
-            despues = X[iv[j + 1:j + 6]]
-            if len(despues) >= 3 and abs(np.median(despues) - np.median(antes)) > salto:
-                return iv[j]
-        return iv[-1]
+        hueco = float(cfg["hueco_max_tope_mm"])
+        salto = float(cfg.get("salto_tope_px", 30) or 0)
+        fin = len(iv) - 1
+        grandes = np.where(dm > hueco)[0]
+        if len(grandes):
+            fin = int(grandes[0])
+        if salto > 0 and fin > 5:
+            Xv = X[iv[:fin + 1]]
+            dx = np.abs(np.diff(Xv))
+            # candidatos: salto brusco entre filas válidas seguidas o tras un hueco
+            cand = np.where((dx > 0.5 * salto) | (dm[:fin] > float(cfg["hueco_min_mm"])))[0]
+            for j in cand[:40]:
+                arriba = Xv[j + 1:]
+                if len(arriba) < 5:
+                    break
+                antes = float(np.median(Xv[max(0, j - 9):j + 1]))
+                med_a = float(np.median(arriba))
+                if abs(med_a - antes) > salto and np.mean(np.abs(arriba - med_a) < 0.5 * salto) >= 0.7:
+                    return iv[j]
+        return iv[fin]
 
     def analizar(self, frame):
         cfg, cal = self.cfg, self.cal
@@ -625,9 +772,9 @@ class Analizador:
             "fila_base": fila_base_actual, "desp_base_px": desp_base,
             "max_dev_px": np.nan, "max_dev_mm": np.nan, "mm_max_dev": np.nan,
             "rango": None, "saturada": saturada, "frac_saturada": frac_sat,
-            "inestable": inestable, "brillo": brillo,
+            "inestable": inestable, "brillo": brillo, "camara_movida": self.camara_movida,
         }
-        if saturada or inestable:
+        if saturada or inestable or self.camara_movida:
             res["pieza"] = None  # no se sabe: la imagen no sirve
             return res
         if len(F) < 10 or not V.any():
@@ -725,7 +872,10 @@ class Analizador:
 
         # CORTE: la línea desaparece
         min_hueco_filas = max(1, int(round(cfg["hueco_min_mm"] / np.median(mmpf))))
+        ult_valida = int(np.where(V)[0][-1]) if V.any() else -1
         for a, b in segmentos(~V & ~IG):
+            if b >= ult_valida:
+                continue  # sin línea encima: es el borde de arriba de la pieza, no un corte
             if b - a + 1 >= min_hueco_filas:
                 largo = (b - a + 1) * float(np.median(mmpf))
                 nueva("CORTE", a, b, (a + b) // 2, np.nan, 1.0 + largo / cfg["hueco_min_mm"])
@@ -834,6 +984,8 @@ class SeguidorEventos:
         self.abiertos = []
         self.siguiente_id = 1
         self.n = 0  # imágenes procesadas
+        self.claves_cerradas = set()
+        self.uid = 0  # número único de cada evento abierto
 
     def _familia(self, tipo):
         return "local" if tipo in LOCALES else tipo
@@ -857,8 +1009,9 @@ class SeguidorEventos:
                     "familia": fam, "t_inicio": t, "t_fin": t, "t_pico": t, "frames": 0,
                     "mm_ini": a["mm_ini"], "mm_fin": a["mm_fin"], "sev_pico": -1,
                     "tipos": Counter(), "pico": None, "img": None, "crudo": None, "sin": 0,
-                    "continuidad_min": res["continuidad"], "n0": self.n,
+                    "continuidad_min": res["continuidad"], "n0": self.n, "uid": self.uid,
                 }
+                self.uid += 1
                 self.abiertos.append(ev)
             if id(ev) not in usados:
                 ev["frames"] += 1
@@ -878,22 +1031,58 @@ class SeguidorEventos:
                     ev["crudo"] = frame_crudo
         cerrados = []
         quedan = []
+        t_cierre = float(self.cfg.get("tiempo_cierre_evento_s", 1.0) or 0)
         for e in self.abiertos:
-            if id(e) not in usados:
+            if id(e) in usados:
+                # un evento se confirma si se vio en varias imágenes y en buena parte
+                # del tiempo (un parpadeo de ruido no es un defecto); queda confirmado
+                vida = max(1, self.n - e["n0"] + 1)
+                if (e["frames"] >= int(self.cfg["frames_min_evento"])
+                        and e["frames"] / vida >= float(self.cfg.get("fraccion_min_evento", 0.6))):
+                    e["confirmado"] = True
+            else:
                 e["sin"] += 1
-            if e["sin"] >= self.cfg["frames_cierre_evento"]:
+            # se cierra cuando lleva varias imágenes y un tiempo sin verse (así un
+            # defecto que parpadea no se parte en muchos eventos)
+            if e["sin"] >= self.cfg["frames_cierre_evento"] and t - e["t_fin"] >= t_cierre:
                 cerrados.append(e)
             else:
                 quedan.append(e)
         self.abiertos = quedan
         return [self._finalizar(e) for e in cerrados if self._confirmado(e)]
 
+    def descartar_abiertos(self):
+        """Olvida los eventos en curso (p. ej. si la cámara se movió)."""
+        self.abiertos = []
+
+    def foto(self):
+        """Copia del estado, para volver atrás si después se sabe que las últimas
+        imágenes no servían (la cámara se movió)."""
+        return [dict(e, tipos=Counter(e["tipos"])) for e in self.abiertos], self.n
+
+    def volver_a(self, foto):
+        abiertos, n = foto
+        self.abiertos = [dict(e, tipos=Counter(e["tipos"])) for e in abiertos
+                         if self._clave(e) not in self.claves_cerradas]
+        self.n = n
+
+    @staticmethod
+    def _clave(e):
+        return e["uid"]
+
+    def cerrar_hasta(self, t_limite):
+        """La cámara se movió en 't_limite': los eventos ya confirmados que empezaron
+        antes se cierran ahí (se midieron bien); los demás se olvidan."""
+        out = []
+        for e in self.abiertos:
+            if self._confirmado(e) and e["t_inicio"] < t_limite:
+                e["t_fin"] = min(e["t_fin"], t_limite)
+                out.append(self._finalizar(e))
+        self.abiertos = []
+        return out
+
     def _confirmado(self, e):
-        """Un evento cuenta si se vio en varias imágenes y en buena parte de su
-        duración (un parpadeo de ruido no es un defecto)."""
-        vida = max(1, self.n - e["sin"] - e["n0"] + 1)
-        return (e["frames"] >= int(self.cfg["frames_min_evento"])
-                and e["frames"] / vida >= float(self.cfg.get("fraccion_min_evento", 0.6)))
+        return bool(e.get("confirmado"))
 
     def en_curso(self):
         """Eventos abiertos que ya se confirmaron (para mostrarlos en pantalla)."""
@@ -905,6 +1094,7 @@ class SeguidorEventos:
         return out
 
     def _finalizar(self, e):
+        self.claves_cerradas.add(self._clave(e))
         presentes = [t for t in PRIORIDAD if e["tipos"].get(t, 0) > 0]
         tipo = presentes[0] if presentes else e["tipos"].most_common(1)[0][0]
         e["tipo"] = tipo
@@ -974,7 +1164,9 @@ def dibujar(frame, res, cal, t, info="", eventos=None, total_eventos=None):
         _texto(img, txt, (xc + 28, int(a["fila_pico"]) + 5), 0.55 * e, col, 1)
 
     # --- estado actual (arriba a la izquierda) ---
-    if res.get("saturada"):
+    if res.get("camara_movida"):
+        estado, col_e = "LA CAMARA SE MOVIO: no se mide. Q y luego RECALIBRAR.bat", (0, 0, 255)
+    elif res.get("saturada"):
         estado, col_e = "IMAGEN SATURADA: demasiada luz, no se mide", (0, 200, 255)
     elif res.get("inestable"):
         estado, col_e = "CAMARA AJUSTANDO LA LUZ: espere", (0, 200, 255)

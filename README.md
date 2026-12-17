@@ -68,6 +68,16 @@ Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
 línea vertical, por eso esas filas no se miden. Conviene dejar la línea horizontal
 justo en la base (sobre el eje) o apagarla; la base 0 mm se marca en la calibración.
 
+**Si la cámara se mueve**: la calibración guarda una imagen de la escena. Al abrir
+`INICIAR.bat` se compara con lo que ve la cámara y, si se movió, pide calibrar de nuevo.
+Si se mueve durante la medición, la pantalla dice `LA CAMARA SE MOVIO` en rojo, no se
+mide nada mientras tanto (para no inventar cortes donde no hay madera) y el informe
+cuenta esas imágenes. Si vuelve a su lugar, sigue midiendo sola.
+
+**Alto de la pieza**: la pieza termina donde la línea se corta mucho o donde se corre
+de lado y sigue así hacia arriba (la línea que sigue por la pared u otro objeto detrás
+no se mide). Un hoyo o un nudo, donde la línea vuelve a su lugar, sí se mide.
+
 Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cámara en
 `diagnostico/`.
 
@@ -136,6 +146,11 @@ Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cáma
   exposición en manual. Esa ventana a veces se abre detrás: búscala con Alt+Tab.
 - También sirve un celular como cámara IP (app tipo *IP Webcam*):
   `--fuente http://IP_DEL_CELULAR:8080/video`.
+- **Celular como cámara del PC (iPhone o Android)**: con una app de "webcam" que tenga
+  programa para Windows (por ejemplo Camo, iVCam o DroidCam), conectada por USB, el
+  celular aparece como una cámara más y el programa la usa igual (elige la de mayor
+  resolución). Conviene fijar la exposición desde la app y dejar el celular en un soporte
+  fijo.
 
 ## 3. Calibración (una vez, y cada vez que se mueva algo)
 
@@ -195,8 +210,12 @@ python monitor.py --sin-ventana      # sin video en pantalla (un poco más rápi
 | `fraccion_saturada_max` | si más de esta fracción del fondo está blanca (saturada) la imagen no se mide |
 | `cambio_brillo_max` | si el brillo cambia más que esto, la cámara está ajustando la luz y no se mide |
 | `altura_pieza_mm` | altura fija de la pieza; `null` = la mide sola |
+| `hueco_max_tope_mm` / `salto_tope_px` | la pieza termina en un corte más largo que esto, o donde la línea se corre de lado más que esto y sigue así (pared detrás) |
+| `ancho_busqueda_horizontal_px` | a cuántos píxeles a cada lado de la línea vertical se busca la línea horizontal |
+| `camara_movida_px` / `camara_movida_respuesta` / `camara_movida_respuesta_segura` | cuánto debe correrse (o dejar de parecerse) la escena para decir que la cámara se movió |
+| `segundos_escena_distinta` | si la escena solo se parece poco (por ejemplo una pieza muy grande tapa el fondo), espera estos segundos antes de dejar de medir |
 | `frames_min_evento` / `fraccion_min_evento` | imágenes necesarias (y fracción de su duración) para registrar un evento (filtra ruido) |
-| `frames_cierre_evento` | imágenes sin la falla para darla por terminada |
+| `frames_cierre_evento` / `tiempo_cierre_evento_s` | imágenes y segundos sin la falla para darla por terminada (así un defecto que parpadea no se parte en muchos eventos) |
 | `intervalo_imagen_s` | cada cuánto guardar imagen (1,0 s) |
 | `velocidad_cinta_mm_s` | si se conoce, el informe agrega la posición de la falla en la pieza |
 | `latencia_camara_ms` | retraso fijo de la cámara a descontar (ver abajo) |

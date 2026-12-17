@@ -1,5 +1,5 @@
 {
-  "version_config": 2,
+  "version_config": 3,
   "fuente": 1,
   "color_laser": "verde",
   "umbral_contraste": 20,
@@ -10,6 +10,7 @@
   "altura_min_mm": 3.0,
   "brillo_relativo_min": 0.25,
   "fraccion_fila_horizontal": 0.5,
+  "ancho_busqueda_horizontal_px": 150,
   "margen_linea_horizontal_px": 4,
   "factor_margen_horizontal": 1.0,
   "fraccion_saturada_max": 0.25,
@@ -18,7 +19,7 @@
   "altura_max_mm": null,
   "altura_pieza_mm": null,
   "hueco_max_tope_mm": 20.0,
-  "salto_tope_px": 0,
+  "salto_tope_px": 30,
   "altura_min_pieza_mm": 10.0,
   "grado_ajuste": 2,
   "tolerancia_desvio_px": 5.0,
@@ -38,6 +39,7 @@
   "signo_sobresale": 1,
   "auto_anclar_base": true,
   "frames_cierre_evento": 3,
+  "tiempo_cierre_evento_s": 1.0,
   "frames_min_evento": 3,
   "fraccion_min_evento": 0.6,
   "margen_union_mm": 5.0,
@@ -61,5 +63,9 @@
     "autofoco": false,
     "enfoque": null
   },
-  "camara_ajustada": false
+  "camara_ajustada": false,
+  "camara_movida_px": 8.0,
+  "camara_movida_respuesta": 0.05,
+  "camara_movida_respuesta_segura": 0.02,
+  "segundos_escena_distinta": 5.0
 }

@@ -73,16 +73,30 @@ def main():
         with open(ruta_cal, "r", encoding="utf-8") as f:
             res = json.load(f).get("resolucion")
         cap, _ = abrir_fuente(fuente, cfg["camara"])
-        ok, fr = cap.read()
-        actual = (fr.shape[1], fr.shape[0]) if ok else info_camara(cap)[:2]
+        fr = None
+        for _ in range(15):  # unas imágenes para que la cámara ajuste la luz
+            ok, f = cap.read()
+            if ok:
+                fr = f
+        actual = (fr.shape[1], fr.shape[0]) if fr is not None else info_camara(cap)[:2]
         cap.release()
+        from laser_core import Calibracion, camara_movida, comparar_escena
+        cal = Calibracion.cargar(ruta_cal)
         if res and tuple(res) != tuple(actual):
             print(f"La calibración es de {res[0]}x{res[1]} y la cámara entrega {actual[0]}x{actual[1]}: "
                   "hay que calibrar de nuevo.")
             necesita_cal = True
+        elif cal.escena is None:
+            print("La calibración es de una versión anterior y no permite saber si la cámara se movió: "
+                  "hay que calibrar de nuevo (solo esta vez).")
+            necesita_cal = True
+        elif fr is not None and camara_movida(cfg, comparar_escena(cal, fr)):
+            dx, dy, resp = comparar_escena(cal, fr)
+            print("La cámara (o lo que se ve detrás) cambió de posición desde la última calibración "
+                  f"(desplazamiento {dx:+.0f}, {dy:+.0f} px; parecido {resp:.2f}): hay que calibrar de nuevo.")
+            necesita_cal = True
         else:
-            from laser_core import Calibracion
-            err = float(max(abs(Calibracion.cargar(ruta_cal).error_puntos_mm())))
+            err = float(max(abs(cal.error_puntos_mm())))
             if err > 4.0:
                 print(f"La calibración anterior tiene marcas que no calzan entre sí (error {err:.1f} mm): "
                       "hay que calibrar de nuevo.")

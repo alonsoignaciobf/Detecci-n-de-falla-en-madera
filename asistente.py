@@ -20,8 +20,8 @@ import warnings
 import cv2
 import numpy as np
 
-from laser_core import (MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
-                        info_camara, mapa_laser, mediana_movil)
+from laser_core import (MapaAltura, abrir_fuente, cargar_config, codificar_escena, detectar_fila_base,
+                        extraer_linea, info_camara, mapa_laser, mediana_movil)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VENTANA = "Calibracion guiada (ESC = cancelar)"
@@ -142,8 +142,15 @@ class Asistente:
         else:
             color = cv2.inRange(hsv, (30, 40, 60), (95, 255, 255)) > 0
         color[color.mean(axis=1) > 0.3] = False
-        base_col = color if color.sum() > 200 else mm
-        col = cv2.blur(base_col.sum(axis=0).astype(np.float32).reshape(1, -1), (15, 1)).ravel()
+        # la línea sobre la pieza es VERTICAL: se quedan solo las marcas altas y
+        # angostas (la línea inclinada que sigue por la mesa o el eje no cuenta, y la
+        # línea blanca saturada sí cuenta aunque casi no tenga color)
+        vert = cv2.morphologyEx(mm.astype(np.uint8), cv2.MORPH_OPEN,
+                                cv2.getStructuringElement(cv2.MORPH_RECT, (1, 41))) > 0
+        col = cv2.blur(vert.sum(axis=0).astype(np.float32).reshape(1, -1), (5, 1)).ravel()
+        if col.max() < 60:
+            base_col = color if color.sum() > 200 else mm
+            col = cv2.blur(base_col.sum(axis=0).astype(np.float32).reshape(1, -1), (15, 1)).ravel()
         if col.max() < 30:
             return None
         # seguir la línea fila por fila desde abajo, buscando solo cerca de la posición
@@ -171,13 +178,13 @@ class Asistente:
         if abajo is None:
             return None
         arriba = abajo
-        xs_tramo = [x_act]
+        pts = [(abajo, x_act)]
         perdidas = 0
         for r in range(abajo, -1, -1):
             e = buscar(r, x_act, 12)
             if e is not None:
                 x_act = 0.8 * x_act + 0.2 * e
-                xs_tramo.append(e)
+                pts.append((r, e))
                 arriba = r
                 perdidas = 0
             else:
@@ -185,6 +192,25 @@ class Asistente:
                 if perdidas > 25:
                     break
         if abajo - arriba < 30:
+            return None
+        # si la línea viene inclinada desde abajo (sobre la mesa o el eje), el
+        # rectángulo empieza donde se vuelve vertical: ahí empieza la pieza
+        rs = np.array([p[0] for p in pts], dtype=np.float64)
+        xs = np.array([p[1] for p in pts], dtype=np.float64)
+        o = np.argsort(rs)
+        filas = np.arange(arriba, abajo + 1)
+        xi = np.interp(filas, rs[o], xs[o])
+        k, tramo = 15, 40
+        if len(filas) > k + tramo:
+            pend = np.zeros(len(filas))
+            pend[k:] = np.abs(xi[k:] - xi[:-k]) / k
+            recta = pend < 0.25
+            for i in range(len(filas) - 1, tramo, -1):
+                if recta[i - tramo:i + 1].all():
+                    abajo = int(filas[i])
+                    break
+        xs_tramo = xs[rs <= abajo]
+        if abajo - arriba < 30 or len(xs_tramo) < 10:
             return None
         xa, xb = np.percentile(xs_tramo, 2), np.percentile(xs_tramo, 98)
         a, b = max(0, int(xa) - 80), min(W, int(xb) + 80)
@@ -197,6 +223,7 @@ class Asistente:
             ok, fr = cap.read()
             if not ok:
                 continue
+            self.escena = fr  # la última imagen: escena para saber después si se movió la cámara
             filas, x, _ = self.linea(fr)
             xs.append(x)
         if not xs:
@@ -353,6 +380,7 @@ class Asistente:
             "signo_sobresale": None,
             "color_laser": self.cfg["color_laser"],
             "resolucion": list(resolucion),
+            "escena": codificar_escena(self.escena) if getattr(self, "escena", None) is not None else None,
         }
 
 
