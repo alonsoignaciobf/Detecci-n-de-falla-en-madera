@@ -33,6 +33,10 @@ Al terminar genera, en `sesiones/sesion_AAAAMMDD_HHMMSS/`:
 Los CSV usan `;` y coma decimal para abrirse directo en Excel en español
 (se puede cambiar con `"csv_excel_es": false`).
 
+> **¿Primera vez? ¿Nunca has usado GitHub ni Visual Studio Code?** Sigue el
+> [tutorial paso a paso](TUTORIAL.md): desde descargar el programa hasta tener el
+> informe en PDF, sin lenguaje técnico.
+
 ---
 
 ## Uso rápido
@@ -148,9 +152,10 @@ Si algo falla, el detalle queda en `errores.log` y las fotos del ajuste de cáma
   `--fuente http://IP_DEL_CELULAR:8080/video`.
 - **Celular como cámara del PC (iPhone o Android)**: con una app de "webcam" que tenga
   programa para Windows (por ejemplo Camo, iVCam o DroidCam), conectada por USB, el
-  celular aparece como una cámara más y el programa la usa igual (elige la de mayor
-  resolución). Conviene fijar la exposición desde la app y dejar el celular en un soporte
-  fijo.
+  celular aparece como una cámara más y el programa la usa igual (la primera vez elige
+  la de mayor resolución; si ya estaba ajustado con otra cámara, poner
+  `"camara_ajustada": false` en `config.json`). Conviene fijar la exposición desde la
+  app y dejar el celular en un soporte fijo.
 
 ## 3. Calibración (una vez, y cada vez que se mueva algo)
 
