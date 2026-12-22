@@ -1,19 +1,3 @@
-"""
-Monitor de defectos en madera con línea láser.
-
-Analiza CADA imagen de la cámara (no solo una por segundo), registra el instante
-exacto (segundos desde el inicio) en que aparece cada corte, sobresaliente,
-hundimiento, escalón o curvatura de la línea láser, guarda una imagen cada
-1 segundo y al terminar genera el informe PDF y los CSV.
-
-Uso:
-    python monitor.py                       # cámara de config.json ("fuente"), calibracion.json
-    python monitor.py --fuente 1            # otra cámara USB
-    python monitor.py --fuente video.mp4    # analizar un video grabado
-    python monitor.py --fuente http://192.168.1.50:8080/video   # celular como cámara IP
-
-Teclas en la ventana:  Q o ESC = terminar y generar informe,  ESPACIO = foto manual.
-"""
 import argparse
 import json
 import math
@@ -37,8 +21,6 @@ NOMBRE_VENTANA = "Monitor laser madera (Q = terminar)"
 
 
 class LectorCamara(threading.Thread):
-    """Lee la cámara en paralelo y sella cada imagen con perf_counter() al llegar."""
-
     def __init__(self, cap):
         super().__init__(daemon=True)
         self.cap = cap
@@ -80,7 +62,6 @@ class LectorCamara(threading.Thread):
 
 
 def componer_evento(img, cal, margen=60):
-    """Imagen completa + ampliación de la zona de medición, lado a lado."""
     x0, y0, w, h = cal.roi
     H, W = img.shape[:2]
     a, b = max(0, x0 - margen), min(W, x0 + w + margen)
@@ -151,7 +132,6 @@ def main(argv=None):
         json.dump({"config": cfg, "calibracion": {k: v for k, v in cal.d.items() if k != "escena"}},
                   fo, indent=2, ensure_ascii=False)
 
-    # las imágenes se guardan en segundo plano para no frenar el análisis
     escritor = ThreadPoolExecutor(max_workers=2)
 
     def guardar_img(ruta, img, calidad=90):
@@ -160,7 +140,7 @@ def main(argv=None):
     analizador = Analizador(cal, cfg)
     seguidor = SeguidorEventos(cfg)
     verificador = VerificadorEscena(cal, cfg)
-    foto_ok = None  # estado de los eventos en la última revisión con la cámara en su lugar
+    foto_ok = None
     if cal.escena is None:
         print("Aviso: la calibración no tiene la imagen de la escena; no se podrá detectar si la cámara se mueve.")
     latencia = cfg["latencia_camara_ms"] / 1000.0
@@ -191,7 +171,7 @@ def main(argv=None):
     estado_pieza, cand_pieza, cand_n, cand_t = False, False, 0, 0.0
     ultimo_t = 0.0
     cuenta_tipo = {}
-    ultimos = []  # textos de los últimos eventos, para la pantalla
+    ultimos = []
     n_saturadas = 0
     n_inestables = 0
     n_movida = 0
@@ -200,8 +180,6 @@ def main(argv=None):
     mmpf_cal = cal.mapa.mm_por_fila(filas_cal)
 
     def escribir_resumen(terminada):
-        # se reescribe cada segundo: si el programa se cierra de golpe, el informe
-        # igual se puede generar con lo medido hasta ese momento
         per = np.array(periodos) if periodos else np.array([np.nan])
         resumen = {
             "inicio": inicio.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
@@ -308,8 +286,6 @@ def main(argv=None):
             if verificador.revisar(t, frame):
                 analizador.camara_movida = verificador.movida
                 if verificador.movida:
-                    # lo visto antes del movimiento vale; lo que se midió desde que se
-                    # movió (mientras se confirmaba) no: se vuelve a la última revisión buena
                     if foto_ok is not None:
                         seguidor.volver_a(foto_ok)
                     t_mov = verificador.t_cambio if verificador.t_cambio is not None else t
@@ -330,8 +306,6 @@ def main(argv=None):
             elif res.get("inestable"):
                 n_inestables += 1
 
-            # entrada / salida de pieza (5 imágenes seguidas para confirmar); una
-            # imagen que no sirve (saturada) no cambia el estado
             if res["pieza"] is None:
                 pass
             elif res["pieza"] != estado_pieza:
@@ -346,7 +320,6 @@ def main(argv=None):
                 cand_n = 0
 
             toca_img = t >= prox_img
-            # la ventana se refresca a ~25 por segundo para no frenar el análisis a 60 fps
             mostrar = ventana and (t - ult_vista >= 0.04 or t < ult_vista)
             anot = None
             if res["anomalias"] or toca_img or mostrar:
@@ -407,7 +380,7 @@ def main(argv=None):
                 k = cv2.waitKey(1) & 0xFF
                 if k in (ord("q"), ord("Q"), 27):
                     break
-                try:  # cerrar la ventana con la X también termina
+                try:
                     if cv2.getWindowProperty(NOMBRE_VENTANA, cv2.WND_PROP_VISIBLE) < 1:
                         break
                 except cv2.error:
@@ -431,7 +404,7 @@ def main(argv=None):
             escribir_evento(e)
         if lector is not None:
             lector.activo = False
-            lector.join(timeout=3)  # esperar que suelte la cámara antes de cerrarla
+            lector.join(timeout=3)
         cap.release()
         if ventana:
             cv2.destroyAllWindows()

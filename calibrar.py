@@ -1,4 +1,15 @@
-"""
+import argparse
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+
+from laser_core import (codificar_escena, MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
+                        info_camara, mapa_laser, mediana_movil)
+
+AYUDA = """
 Calibración del sistema láser + cámara.  Ejecutar una vez después de montar
 (y de nuevo si se mueve la cámara, el láser o el zoom/enfoque).
 
@@ -28,16 +39,6 @@ Pasos (teclas con la ventana de video seleccionada):
   S  Guardar calibracion.json.
   Q  Salir.
 """
-import argparse
-import json
-import os
-import sys
-
-import cv2
-import numpy as np
-
-from laser_core import (codificar_escena, MapaAltura, abrir_fuente, cargar_config, detectar_fila_base, extraer_linea,
-                        info_camara, mapa_laser, mediana_movil)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VENTANA = "Calibracion (R roi, B base, H altura, L referencia, P profundidad, S guardar, Q salir)"
@@ -136,7 +137,6 @@ def dibujar(frame, est):
     for i, l in enumerate(lineas):
         cv2.putText(vis, l, (10, 22 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
         cv2.putText(vis, l, (10, 22 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
-    # lupa x6 alrededor del mouse para hacer clic con precisión
     r = 20
     a, b = max(0, my - r), min(H, my + r)
     c, d = max(0, mx - r), min(W, mx + r)
@@ -183,7 +183,7 @@ def main():
         est.signo = d.get("signo_sobresale")
         cfg["color_laser"] = d.get("color_laser", cfg["color_laser"])
         print(f"Calibración existente cargada de {args.salida}")
-    print(__doc__)
+    print(AYUDA)
 
     def raton(ev, x, y, flags, _):
         est.mouse = (x, y)

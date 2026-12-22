@@ -1,7 +1,3 @@
-"""
-Escritura de CSV (compatibles con Excel en español: separador ';' y coma decimal)
-y lectura de vuelta para regenerar el informe.
-"""
 import csv
 import math
 import os
@@ -61,7 +57,6 @@ class EscritorCSV:
 
 
 def leer_csv(ruta):
-    """Lee un CSV escrito por EscritorCSV y convierte números."""
     if not os.path.exists(ruta):
         return []
     with open(ruta, "r", encoding="utf-8-sig", newline="") as f:

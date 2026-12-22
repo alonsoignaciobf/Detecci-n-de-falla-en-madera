@@ -1,15 +1,8 @@
-"""
-Muestra las cámaras conectadas, la resolución y fps REALES que entrega cada una,
-y guarda una foto de cada una (camara_0.jpg, camara_1.jpg, ...) para saber cuál es cuál.
-
-    python listar_camaras.py
-    python listar_camaras.py --modos 1     # prueba resoluciones/fps/exposición en la cámara 1
-"""
 import argparse
 import os
 import time
 
-os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")  # oculta avisos de índices sin cámara
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 import cv2
 
 from laser_core import abrir_fuente, cargar_config, info_camara
@@ -17,7 +10,7 @@ from laser_core import abrir_fuente, cargar_config, info_camara
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 
-MODOS = [  # (ancho, alto, fps pedidos)
+MODOS = [
     (1920, 1080, 30), (1920, 1080, 60),
     (1280, 720, 30), (1280, 720, 60),
     (640, 480, 60), (640, 480, 120),
@@ -29,7 +22,7 @@ def medir(indice, cam, segundos=2.0):
     cap, _ = abrir_fuente(indice, cam)
     if not cap.isOpened():
         return None
-    for _ in range(5):  # descartar las primeras imágenes
+    for _ in range(5):
         cap.read()
     n, t0, frame = 0, time.perf_counter(), None
     while time.perf_counter() - t0 < segundos:
@@ -95,7 +88,6 @@ def main():
             cap.release()
             continue
         encontradas += 1
-        # medir fps reales durante 2 segundos
         n, t0 = 0, time.perf_counter()
         while time.perf_counter() - t0 < 2.0:
             ok, fr = cap.read()

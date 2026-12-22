@@ -1,17 +1,3 @@
-"""
-Genera un video de prueba con defectos conocidos (para probar el programa sin
-la cinta real) y su calibración. Sirve para verificar tiempos y alturas.
-
-    python simular.py                 # crea prueba/video_prueba.mp4, prueba/calibracion_prueba.json, prueba/verdad.json
-    python monitor.py --fuente prueba/video_prueba.mp4 --cal prueba/calibracion_prueba.json
-
-Defectos simulados (tiempo, altura sobre la base):
-  - SOBRESALE  (nudo)            t 2,000-2,500 s, 60-80 mm, +7 px
-  - CORTE      (grieta)          t 4,000-4,200 s, 100-105 mm
-  - ESCALON    (desnivel bajo)   t 6,000-6,800 s, 3-40 mm, +6 px
-  - QUIEBRE    (grieta fina)     t 7,500-7,800 s, 120-130 mm (la línea se debilita)
-  - CURVATURA  (pieza curvada)   t 8,500-9,200 s, flecha 8 px
-"""
 import json
 import os
 
@@ -40,9 +26,8 @@ def fila_de_mm(mm):
 def main(carpeta="prueba"):
     os.makedirs(carpeta, exist_ok=True)
     rng = np.random.default_rng(1)
-    vel_px = 120.0  # la madera avanza 120 px/s
+    vel_px = 120.0
     largo = int(W + vel_px * DUR + 10)
-    # textura de madera
     yy, xx = np.mgrid[0:H, 0:largo].astype(np.float32)
     vetas = 0.5 + 0.5 * np.sin(yy * 0.35 + 3.0 * np.sin(xx * 0.004) + rng.normal(0, 0.2, (H, largo)).astype(np.float32))
     madera = np.zeros((H, largo, 3), np.float32)
@@ -60,8 +45,7 @@ def main(carpeta="prueba"):
         img = np.full((H, W, 3), 18, np.float32)
         desp = int(vel_px * t)
         img[top:int(FILA_BASE) + 1] = madera[top:int(FILA_BASE) + 1, desp:desp + W]
-        img[int(FILA_BASE) + 1:] = (90, 90, 90)  # cinta / eje
-        # línea vertical: leve inclinación y curvatura de lente
+        img[int(FILA_BASE) + 1:] = (90, 90, 90)
         xl = X_LINEA + 0.02 * (filas - FILA_BASE) + 2e-5 * (filas - 400) ** 2
         brillo = np.ones(H, np.float32)
         visible = (filas >= top) & (filas <= FILA_BASE)
@@ -85,7 +69,6 @@ def main(carpeta="prueba"):
             elif d["tipo"] == "QUIEBRE":
                 brillo = np.where(zona, d["factor"], brillo)
         perfil = np.exp(-0.5 * ((cols[None, :] - xl[:, None]) / 1.8) ** 2) * (visible * brillo)[:, None]
-        # línea base horizontal (sobre el eje)
         base = np.exp(-0.5 * ((filas - FILA_BASE) / 1.8) ** 2)[:, None] * np.ones((1, W), np.float32)
         a = np.clip(np.maximum(perfil * 0.95, base * 0.95), 0, 1)[..., None]
         img = img * (1 - a) + laser * a

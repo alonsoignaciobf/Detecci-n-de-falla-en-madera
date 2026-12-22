@@ -1,14 +1,3 @@
-"""
-Búsqueda y ajuste automático de la cámara (sin abrir ventanas del driver).
-
-- Elige la cámara de mayor resolución (la USB 1080p).
-- Prueba qué forma de controlar la exposición acepta la cámara (DirectShow o
-  Media Foundation) y la baja hasta que la línea láser no se vea "quemada".
-- Si la cámara no deja cambiar la exposición, prueba con ganancia y brillo.
-- Guarda todo en config.json para que monitor y calibración lo usen.
-
-    python camara.py            # ajustar de nuevo
-"""
 import json
 import os
 import time
@@ -34,7 +23,6 @@ def _leer(cap, n=10):
 
 
 def _medir(cap, cfg, n=10):
-    """Brillo medio, fracción quemada y estado de la línea láser."""
     frame = _leer(cap, n)
     if frame is None:
         return None
@@ -63,7 +51,6 @@ def _fps(cap, segundos=1.0):
 
 
 def guardar_config(cfg):
-    # conserva solo las claves conocidas, en orden
     salida = {}
     for k in CONFIG_POR_DEFECTO:
         salida[k] = cfg.get(k, CONFIG_POR_DEFECTO[k])
@@ -72,7 +59,6 @@ def guardar_config(cfg):
 
 
 def elegir_camara(cfg, log=print):
-    """Devuelve el índice de la cámara de mayor resolución que entregue imagen."""
     mejor = None
     for i in range(5):
         try:
@@ -95,7 +81,6 @@ def elegir_camara(cfg, log=print):
 
 
 def ajustar(cfg, fuente, log=print):
-    """Prueba backends y controles; deja en cfg['camara'] la mejor combinación."""
     os.makedirs(DIAG, exist_ok=True)
     backends = ["dshow", "msmf"] if os.name == "nt" else ["auto"]
     candidatos = []
@@ -122,7 +107,6 @@ def ajustar(cfg, fuente, log=print):
         cand = {"backend": be, "w": w, "h": h, "fps": fps, "metodo": None, "exp": None,
                 "ganancia": None, "brillo": None, "res": base}
 
-        # 1) ¿acepta control de exposición? (cada driver usa otra convención)
         metodo_ok = "no"
         for metodo in (None, 0.25, 0.0, 1.0):
             try:
@@ -136,7 +120,6 @@ def ajustar(cfg, fuente, log=print):
                 metodo_ok = metodo
                 break
         if metodo_ok != "no":
-            # 2) barrer exposición: la más clara en que la línea NO esté quemada
             mejor = None
             for e in range(-3, -13, -1):
                 try:
@@ -193,7 +176,6 @@ def ajustar(cfg, fuente, log=print):
     cfg["camara"].update(backend=c["backend"], exposicion=c["exp"], metodo_exposicion=c["metodo"],
                          ganancia=c["ganancia"], brillo=c["brillo"])
     r = c["res"]
-    # si no se vio el láser, el ajuste no es confiable: se repite la próxima vez
     cfg["camara_ajustada"] = bool(r["px_laser"] > 200)
     log(f"\nCámara elegida: {c['backend']} {c['w']}x{c['h']} {c['fps']:.0f} fps, exposición "
         f"{'auto' if c['exp'] is None else c['exp']}, núcleo de la línea quemado {100 * r['sat_linea']:.0f}%")
@@ -207,8 +189,6 @@ def ajustar(cfg, fuente, log=print):
 
 
 def preparar(log=None, forzar=False):
-    """Elige cámara y la ajusta si hace falta. Devuelve la config ya guardada.
-    Todo lo que muestra queda también en diagnostico/ajuste_camara.log."""
     cfg = cargar_config(RUTA_CONFIG)
     if cfg.get("camara_ajustada") and not forzar:
         return cfg

@@ -1,10 +1,3 @@
-"""
-Genera el informe PDF de una sesión a partir de sus archivos (eventos.csv,
-serie.csv, resumen.json e imágenes).
-
-Uso independiente (por ejemplo para regenerar un informe):
-    python informe.py sesiones/sesion_20261216_160000
-"""
 import json
 import math
 import os
@@ -176,7 +169,6 @@ def generar_pdf(carpeta, salida=None):
     t.setStyle(estilo_tabla)
     h.append(t)
 
-    # Resumen por tipo
     h.append(Paragraph("Resumen de eventos", h2))
     defectos = [e for e in eventos if e.get("tipo") not in ("ENTRA_PIEZA", "SALE_PIEZA")]
     piezas = [e for e in eventos if e.get("tipo") in ("ENTRA_PIEZA", "SALE_PIEZA")]
@@ -202,7 +194,6 @@ def generar_pdf(carpeta, salida=None):
         h.append(Spacer(1, 4))
         h.append(Paragraph("Paso de piezas: " + txt + ".", peq))
 
-    # Gráficos
     h.append(Paragraph("Evolución en el tiempo", h2))
     h.append(_grafico(serie, defectos, ancho, 120, "max_desvio_mm", "Mayor desvío de la línea respecto a la línea sana (valor absoluto)", "mm", absoluto=True))
     h.append(Spacer(1, 4))
@@ -211,7 +202,6 @@ def generar_pdf(carpeta, salida=None):
     h.append(_grafico(serie, defectos, ancho, 100, "altura_pieza_mm", "Altura medida de la pieza sobre la base", "mm"))
     h.append(Paragraph("Las franjas de color marcan cada evento con su número.", peq))
 
-    # Tabla de eventos
     h.append(PageBreak())
     h.append(Paragraph("Registro de eventos", h2))
     if eventos:
@@ -229,7 +219,6 @@ def generar_pdf(carpeta, salida=None):
     else:
         h.append(Paragraph("Sin eventos.", p))
 
-    # Detalle con imágenes
     con_img = [e for e in defectos if e.get("imagen") and os.path.exists(os.path.join(carpeta, e["imagen"]))]
     if con_img:
         h.append(PageBreak())
@@ -287,8 +276,6 @@ def generar_pdf(carpeta, salida=None):
 
 
 def sesiones_sin_informe(carpeta_sesiones, maximo=5):
-    """Sesiones (las más recientes primero) que tienen datos pero no informe.pdf,
-    por ejemplo porque se cerró la ventana negra o se apagó el PC sin presionar Q."""
     if not os.path.isdir(carpeta_sesiones):
         return []
     out = []
@@ -303,7 +290,6 @@ def sesiones_sin_informe(carpeta_sesiones, maximo=5):
 
 
 if __name__ == "__main__":
-    # sin argumentos: informe de la última sesión
     if len(sys.argv) >= 2:
         carpeta = sys.argv[1]
     else:

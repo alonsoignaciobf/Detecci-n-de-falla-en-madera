@@ -1,18 +1,3 @@
-"""
-Núcleo de medición por triangulación láser.
-
-- Extrae la línea láser (verde o roja) fila por fila con precisión sub-píxel.
-- Convierte filas de la imagen a altura en mm sobre la base (línea horizontal = 0 mm).
-- Detecta en cada imagen: CORTE (línea interrumpida), SOBRESALE / HUNDIMIENTO
-  (la línea se desplaza), ESCALON (desplazamiento largo), CURVATURA (la línea se
-  curva) y QUIEBRE (la línea se debilita en pocos mm: quiebre o grieta fina,
-  nudo oscuro).
-- Las imágenes saturadas (luz excesiva) se marcan y no se usan para medir.
-- Agrupa las detecciones de imágenes seguidas en EVENTOS con tiempo de inicio,
-  fin y pico.
-
-Todas las coordenadas de fila/columna que se guardan son de la imagen completa.
-"""
 import json
 import os
 import warnings
@@ -21,9 +6,6 @@ from collections import Counter, deque
 import cv2
 import numpy as np
 
-# --------------------------------------------------------------------------
-# Configuración
-# --------------------------------------------------------------------------
 
 VERSION_CONFIG = 3
 
@@ -112,7 +94,7 @@ NOMBRES_TIPO = {
     "SALE_PIEZA": "Sale pieza",
 }
 
-COLORES_TIPO = {  # BGR para dibujar
+COLORES_TIPO = {
     "CORTE": (0, 0, 255),
     "SOBRESALE": (0, 140, 255),
     "HUNDIMIENTO": (255, 0, 255),
@@ -123,20 +105,19 @@ COLORES_TIPO = {  # BGR para dibujar
     "MANCHA": (60, 60, 255),
 }
 
-# valores que cambiaron de sentido o eran demasiado restrictivos en la versión 1
 MIGRACION_V2 = {
-    "altura_max_mm": None,           # antes 200 mm: dejaba fuera la parte alta de la pieza
-    "salto_tope_px": 0,              # antes 12: cortaba la pieza en el cruce de tablas
-    "fraccion_fila_horizontal": 0.5,  # ahora se mide con otro criterio
-    "ancho_max_linea_px": 151,       # antes 51: con mucha luz la línea se ve más ancha
-    "tolerancia_desvio_px": 5.0,     # antes 3: daba falsas alarmas con luz cambiante
+    "altura_max_mm": None,
+    "salto_tope_px": 0,
+    "fraccion_fila_horizontal": 0.5,
+    "ancho_max_linea_px": 151,
+    "tolerancia_desvio_px": 5.0,
     "filas_min_desvio": 5,
     "caida_intensidad": 0.6,
     "frames_min_evento": 3,
     "quiebre_px": 4.0,
 }
 MIGRACION_V3 = {
-    "salto_tope_px": 30,             # ahora: la línea pasa a la pared detrás de la pieza
+    "salto_tope_px": 30,
 }
 
 
@@ -167,13 +148,7 @@ def cargar_config(ruta=None):
     return cfg
 
 
-# --------------------------------------------------------------------------
-# Calibración de altura: fila de imagen -> mm sobre la base
-# --------------------------------------------------------------------------
-
 class MapaAltura:
-    """mm = (a*fila + b) / (c*fila + 1)  (proyectiva 1D; con 2 puntos c = 0)."""
-
     def __init__(self, a, b, c=0.0):
         self.a, self.b, self.c = float(a), float(b), float(c)
 
@@ -209,7 +184,7 @@ class MapaAltura:
 class Calibracion:
     def __init__(self, d):
         self.d = d
-        self.roi = [int(v) for v in d["roi"]]  # x, y, w, h
+        self.roi = [int(v) for v in d["roi"]]
         self.fila_base = float(d["fila_base"])
         self.puntos = d["puntos_altura"]
         self.mapa = MapaAltura.ajustar(self.puntos)
@@ -225,10 +200,6 @@ class Calibracion:
         self.escena = decodificar_escena(d.get("escena"))
 
     def _ajustar_forma(self, ventana=61):
-        """Forma de la línea de referencia SIN sus detalles cortos: se queda con la
-        distorsión del lente y la forma general de la pieza (tablas inclinadas,
-        reflejos fijos), pero no "aprende" un hoyo o un quiebre de menos de
-        ~'ventana' filas que hubiera en la pieza usada para calibrar."""
         if self.ref_filas is None or len(self.ref_filas) < 20:
             return None
         r, x = self.ref_filas, self.ref_x
@@ -264,15 +235,7 @@ class Calibracion:
         return self.mapa.mm(p[:, 0]) - p[:, 1]
 
 
-# --------------------------------------------------------------------------
-# Extracción de la línea láser
-# --------------------------------------------------------------------------
-
 def mapa_laser(bgr, cfg):
-    """Intensidad del láser como CONTRASTE LOCAL (canal del láser menos el fondo de
-    la misma fila), solo en píxeles del color del láser o en su núcleo saturado.
-    Así funciona aunque la imagen esté clara y la línea se vea blanca al centro.
-    Devuelve (contraste, máscara, canal sin filtrar)."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     smin = int(cfg["saturacion_min"])
     if cfg["color_laser"] == "rojo":
@@ -285,8 +248,6 @@ def mapa_laser(bgr, cfg):
     ancho = int(cfg.get("ancho_max_linea_px", 151)) | 1
     fondo = cv2.morphologyEx(C, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (ancho, 1)))
     T = C - fondo
-    # núcleo saturado (casi blanco): con la imagen sobreexpuesta el láser se ve blanco
-    # y casi sin color; se acepta si destaca claramente sobre el fondo de su fila
     brillante = ((C >= 250) & (T > 15)).astype(np.uint8) * 255
     m = m | brillante
     T[m == 0] = 0.0
@@ -294,11 +255,6 @@ def mapa_laser(bgr, cfg):
 
 
 def extraer_linea(I, cfg, C=None, guia=None):
-    """Centro sub-píxel de la línea en cada fila: centroide del tramo continuo que
-    supera la mitad del máximo (sirve igual para una línea fina o para una línea
-    saturada y ancha por exceso de luz). Devuelve x, contraste del láser sobre el
-    fondo, ancho y validez. Con 'guia' (x esperada por fila) solo se busca a
-    'ventana_busqueda_px' de ella; sin guía, a esa distancia de la posición típica."""
     H, W = I.shape
     win = int(cfg.get("ventana_busqueda_px", 80) or 0)
     if win > 0 and W > 2 * win + 1:
@@ -330,8 +286,6 @@ def extraer_linea(I, cfg, C=None, guia=None):
     ancho = np.maximum(b - a + 1, 0)
     umbral = float(cfg.get("umbral_contraste", 20))
     valida = (maxv >= umbral) & (s > 0) & (ancho <= int(cfg.get("ancho_max_linea_px", 151)))
-    # una fila con brillo muy inferior al resto de la línea es ruido (borde de un
-    # hoyo, reflejo), no la línea: cuenta como línea interrumpida
     rel = float(cfg.get("brillo_relativo_min", 0.25) or 0)
     if rel > 0 and valida.sum() >= 10:
         valida &= maxv >= rel * float(np.median(maxv[valida]))
@@ -341,15 +295,9 @@ def extraer_linea(I, cfg, C=None, guia=None):
 
 
 def filas_linea_horizontal(roi, C, x_linea, cfg):
-    """Filas por donde cruza la línea láser HORIZONTAL. Es una franja más clara que
-    las filas de arriba y de abajo en casi todo el ancho y, además, es del color del
-    láser o está saturada. Así no se confunde con el canto claro de una tabla, que
-    también es una franja horizontal clara pero del color de la madera."""
     H, W = C.shape
     cols = np.ones(W, bool)
     if x_linea is not None and np.isfinite(x_linea):
-        # la línea horizontal cruza la pieza junto a la línea vertical: se mira una
-        # franja a cada lado (así un rectángulo ancho no la hace pasar por "corta")
         cc = np.abs(np.arange(W) - float(x_linea))
         cols = (cc > 25) & (cc <= float(cfg.get("ancho_busqueda_horizontal_px", 150)))
     if cols.sum() < 10:
@@ -359,20 +307,15 @@ def filas_linea_horizontal(roi, C, x_linea, cfg):
     frac = cresta.mean(axis=1)
     es = frac >= float(cfg.get("fraccion_fila_horizontal", 0.5))
     if es.any():
-        # color y saturación solo en las filas candidatas (rápido)
         filas_c = np.where(es)[0]
         b = roi[filas_c][:, cols].astype(np.int16)
         cr = cresta[filas_c]
         dom = (b[:, :, 2] - b[:, :, 1]) if cfg["color_laser"] == "rojo" else (b[:, :, 1] - b[:, :, 2])
-        # saturada de verdad (casi 255): el canto claro de una tabla llega a ~240
-        # pero no a 250, y no tiene el color del láser
         sat = np.maximum(np.maximum(b[:, :, 0], b[:, :, 1]), b[:, :, 2]) >= 250
         n = np.maximum(cr.sum(axis=1), 1)
         dom_m = (dom * cr).sum(axis=1) / n
         sat_f = (sat & cr).sum(axis=1) / n
         es[filas_c] = (sat_f >= 0.3) | (dom_m >= 12)
-    # alrededor de la franja el brillo (destello) deforma la línea vertical: se deja
-    # un margen proporcional al grosor de la franja (una línea gruesa destella más)
     out = es.copy()
     m_min = int(cfg.get("margen_linea_horizontal_px", 4))
     fm = float(cfg.get("factor_margen_horizontal", 1.0))
@@ -383,23 +326,21 @@ def filas_linea_horizontal(roi, C, x_linea, cfg):
 
 
 def fraccion_saturada(roi, x_linea):
-    """Fracción del fondo (sin la línea) que está saturada (casi blanca)."""
     W = roi.shape[1]
     cols = np.ones(W, bool)
     if x_linea is not None and np.isfinite(x_linea):
         cols[max(0, int(x_linea) - 30):min(W, int(x_linea) + 31)] = False
     if cols.sum() < 10:
         cols[:] = True
-    b = roi[::3, cols][::1, ::3]  # muestra de 1 de cada 9 píxeles: basta para una fracción
+    b = roi[::3, cols][::1, ::3]
     v = np.maximum(np.maximum(b[:, :, 0], b[:, :, 1]), b[:, :, 2])
     return float((v >= 235).mean())
 
 
 def _mediana_filas(win):
-    """Mediana de cada fila ignorando NaN (más rápida que np.nanmedian)."""
     if win.shape[0] == 0:
         return np.zeros(0)
-    srt = np.sort(win, axis=1)  # los NaN quedan al final
+    srt = np.sort(win, axis=1)
     c = np.isfinite(win).sum(axis=1)
     k = win.shape[1]
     lo = np.clip((c - 1) // 2, 0, k - 1)[:, None]
@@ -420,9 +361,6 @@ def mediana_movil(x, k):
 
 
 def mediana_local(x, k, paso=8):
-    """Mediana móvil (ignorando NaN) de ventana k, calculada cada 'paso' filas e
-    interpolada: mucho más rápida que mediana_movil para ventanas grandes. A
-    diferencia de mediana_movil, devuelve valor también donde x es NaN."""
     n = len(x)
     if n == 0:
         return x.copy()
@@ -440,7 +378,6 @@ def mediana_local(x, k, paso=8):
 
 
 def ajuste_ransac(r, x, grado, umbral, rng, iters=80):
-    """Ajuste polinómico robusto x(r) (RANSAC vectorizado). Devuelve función o None."""
     ok = np.isfinite(x)
     rr, xx = r[ok], x[ok]
     n = len(rr)
@@ -449,9 +386,8 @@ def ajuste_ransac(r, x, grado, umbral, rng, iters=80):
     rm, rs = rr.mean(), max(rr.std(), 1.0)
     u = (rr - rm) / rs
     k = grado + 1
-    # muestras de k puntos distintos (iters x k)
     sel = np.argsort(rng.random((iters, n)), axis=1)[:, :k] if n <= 2000 else rng.integers(0, n, (iters, k))
-    V = u[sel][:, :, None] ** np.arange(grado, -1, -1)[None, None, :]  # iters x k x k (Vandermonde)
+    V = u[sel][:, :, None] ** np.arange(grado, -1, -1)[None, None, :]
     b = xx[sel]
     det = np.linalg.det(V)
     bueno = np.abs(det) > 1e-9
@@ -459,8 +395,8 @@ def ajuste_ransac(r, x, grado, umbral, rng, iters=80):
         return None
     coef = np.zeros((iters, k))
     coef[bueno] = np.linalg.solve(V[bueno], b[bueno][:, :, None])[:, :, 0]
-    U = u[None, :] ** np.arange(grado, -1, -1)[:, None]  # k x n
-    pred = coef @ U  # iters x n
+    U = u[None, :] ** np.arange(grado, -1, -1)[:, None]
+    pred = coef @ U
     cnt = (np.abs(pred - xx[None, :]) < umbral).sum(axis=1)
     cnt[~bueno] = -1
     mejor = np.abs(pred[int(cnt.argmax())] - xx) < umbral
@@ -496,8 +432,6 @@ def unir_segmentos(segs, hueco):
 
 
 def detectar_fila_base(C, x_linea_local, fila_aprox_local, banda, excluir=12):
-    """Fila (sub-píxel, local al ROI) de la línea láser horizontal, o None.
-    Usa el canal del láser sin filtrar, promediado a lo ancho del ROI."""
     H, W = C.shape
     r0 = max(0, int(fila_aprox_local - banda))
     r1 = min(H, int(fila_aprox_local + banda + 1))
@@ -529,19 +463,10 @@ def detectar_fila_base(C, x_linea_local, fila_aprox_local, banda, excluir=12):
     return r0 + float((pp * rr).sum() / pp.sum())
 
 
-# --------------------------------------------------------------------------
-# Análisis de una imagen
-# --------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------
-# Escena de la calibración: para darse cuenta si la cámara se movió
-# --------------------------------------------------------------------------
-
 TAM_ESCENA = (480, 270)
 
 
 def escena_de(frame):
-    """Imagen chica en gris de la escena (se guarda en la calibración)."""
     g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
     return cv2.resize(g, TAM_ESCENA, interpolation=cv2.INTER_AREA)
 
@@ -569,17 +494,14 @@ def decodificar_escena(d):
 
 def _preparar_escena(g, roi_chico):
     g = g.astype(np.float32)
-    g = g - cv2.GaussianBlur(g, (0, 0), 8)  # sin la iluminación general
+    g = g - cv2.GaussianBlur(g, (0, 0), 8)
     if roi_chico is not None:
-        # la zona donde pasa la madera cambia siempre: no se usa para comparar
         x, y, w, h = roi_chico
         g[max(0, y):max(0, y + h), max(0, x):max(0, x + w)] = 0.0
     return g / (float(g.std()) + 1e-6)
 
 
 def comparar_escena(cal, frame):
-    """Desplazamiento (dx, dy en píxeles de la imagen completa) y parecido (0 a 1)
-    entre la escena de la calibración y esta imagen. None si no hay escena guardada."""
     esc = cal.escena
     if esc is None:
         return None
@@ -596,7 +518,6 @@ def comparar_escena(cal, frame):
 
 
 def camara_movida(cfg, r):
-    """True si la comparación de escena indica que la cámara se movió."""
     if r is None:
         return False
     dx, dy, resp = r
@@ -605,25 +526,16 @@ def camara_movida(cfg, r):
 
 
 def desplazamiento_seguro(cfg, r):
-    """True si la cámara se movió sin duda: la escena calza pero corrida, o no se
-    parece en nada. Si solo se parece poco, puede ser una pieza grande tapando el
-    fondo, y conviene esperar un poco antes de dejar de medir."""
     if r is None:
         return False
     dx, dy, resp = r
     if resp < float(cfg.get("camara_movida_respuesta_segura", 0.02)):
-        return True  # no se parece en nada: la cámara apunta a otro lado
+        return True
     return (resp >= float(cfg.get("camara_movida_respuesta", 0.05))
             and float(np.hypot(dx, dy)) > float(cfg.get("camara_movida_px", 8.0)))
 
 
 class VerificadorEscena:
-    """Revisa cada cierto tiempo si la cámara se movió desde la calibración. Cambia
-    de estado después de 2 revisiones seguidas que lo confirman (1 s). Si la escena
-    solo dejó de parecerse, sin un corrimiento claro (por ejemplo una pieza muy
-    grande tapa casi todo el fondo), espera 'segundos_escena_distinta' antes de
-    dejar de medir."""
-
     def __init__(self, cal, cfg, intervalo_s=0.5):
         self.cal, self.cfg = cal, cfg
         self.intervalo = intervalo_s
@@ -634,14 +546,12 @@ class VerificadorEscena:
         self.t_cambio = None
 
     def revisar(self, t, frame):
-        """Devuelve True si cambió el estado (se movió o volvió a su lugar)."""
         if self.cal.escena is None or t < self.proxima:
             return False
         self.proxima = t + self.intervalo
         self.ultimo = comparar_escena(self.cal, frame)
         if camara_movida(self.cfg, self.ultimo) != self.movida:
             if self.seguidas == 0:
-                # el cambio ocurrió entre la revisión anterior y esta
                 self.t_cambio = t - self.intervalo
             self.seguidas += 1
             necesarias = 2
@@ -663,14 +573,12 @@ class Analizador:
         self.cfg = cfg
         self.rng = np.random.default_rng(12345)
         self.tope_hist = deque(maxlen=15)
-        # sin calibrar el sentido (con una laina) no se sabe si un desvío de la línea
-        # es algo que sobresale o que se hunde: se informa como DESVIO
         self.signo_conocido = cal.signo in (1, -1)
         sig = cal.signo if self.signo_conocido else cfg.get("signo_sobresale", 1)
         self.signo = 1 if sig >= 0 else -1
         self.ultimo_desplazamiento_base = 0.0
         self.brillos = deque(maxlen=int(cfg.get("frames_estabilidad", 8)))
-        self.camara_movida = False  # lo fija el monitor con VerificadorEscena
+        self.camara_movida = False
 
     def _direccion(self, val):
         if not self.signo_conocido:
@@ -678,10 +586,6 @@ class Analizador:
         return "sobresale" if val * self.signo > 0 else "hundido"
 
     def _tope(self, V, X, M):
-        """Índice de la última fila de la pieza, subiendo desde la base. La pieza
-        termina donde la línea se corta mucho (hueco grande) o donde la línea se va
-        de lado y SIGUE así hasta arriba (pasó a la pared u otro objeto detrás).
-        Un desvío que vuelve a su lugar (hoyo, nudo) no termina la pieza."""
         cfg = self.cfg
         iv = np.where(V)[0]
         dm = np.diff(M[iv])
@@ -694,14 +598,11 @@ class Analizador:
         if salto > 0 and fin > 5:
             Xv = X[iv[:fin + 1]]
             dx = np.abs(np.diff(Xv))
-            # candidatos: salto brusco entre filas válidas seguidas o tras un hueco
             cand = np.where((dx > 0.5 * salto) | (dm[:fin] > float(cfg["hueco_min_mm"])))[0]
             for j in cand[:40]:
                 arriba = Xv[j + 1:]
                 if len(arriba) < 5:
                     break
-                # posición de la línea en un tramo largo bajo el salto (un hoyo justo
-                # debajo no debe contar como "antes")
                 antes = float(np.median(Xv[max(0, j - 120):j + 1]))
                 med_a = float(np.median(arriba))
                 if abs(med_a - antes) > salto and np.mean(np.abs(arriba - med_a) < 0.5 * salto) >= 0.7:
@@ -713,27 +614,18 @@ class Analizador:
         x0, y0, w, h = cal.roi
         roi = frame[y0:y0 + h, x0:x0 + w]
         I, mask, C = mapa_laser(roi, cfg)
-        # la línea se busca cerca de donde estaba al calibrar (o de su posición
-        # típica en esta imagen): así un canto claro o un reflejo lejos de la línea
-        # no se confunde con ella
         guia = cal.x_referencia(np.arange(h, dtype=np.float64) + y0)
         if guia is not None:
             guia = guia - x0
         x_loc, inten, ancho, valida = extraer_linea(I, cfg, C, guia)
         xl = float(np.nanmedian(x_loc)) if np.isfinite(x_loc).any() else None
-        # imagen con demasiada luz (cambio de iluminación, exposición automática):
-        # la línea no se distingue y cualquier medición sería falsa
         frac_sat = fraccion_saturada(roi, xl)
         saturada = frac_sat > float(cfg.get("fraccion_saturada_max", 0.25))
-        # la cámara está ajustando la luz (cambió la iluminación): mientras el brillo
-        # del fondo siga cambiando, la línea se ve deformada y no se mide
         brillo = float(np.median(C[::4, ::4]))
         inestable = False
         if len(self.brillos) >= 3:
             inestable = abs(brillo - float(np.median(self.brillos))) > float(cfg.get("cambio_brillo_max", 6))
         self.brillos.append(brillo)
-        # filas cruzadas por la línea láser HORIZONTAL: ahí la línea vertical no se
-        # puede medir; no cuentan como corte
         ancha = filas_linea_horizontal(roi, C, xl, cfg)
         if ancha.any():
             x_loc = x_loc.copy()
@@ -742,7 +634,6 @@ class Analizador:
         filas = np.arange(h, dtype=np.float64) + y0
         x = x_loc + x0
 
-        # --- anclaje a la línea base (compensa vibración de cámara) ---
         desp_base = 0.0
         fila_base_actual = cal.fila_base
         if cfg.get("auto_anclar_base", True) and not saturada:
@@ -753,8 +644,6 @@ class Analizador:
                 self.ultimo_desplazamiento_base = desp_base
         mm = cal.mapa.mm(filas - desp_base)
 
-        # --- rango de análisis: de altura_min a altura_max (o todo el rectángulo),
-        # ordenado de abajo hacia arriba ---
         sel = mm >= cfg["altura_min_mm"]
         if cfg.get("altura_max_mm"):
             sel &= mm <= float(cfg["altura_max_mm"])
@@ -779,16 +668,14 @@ class Analizador:
             "inestable": inestable, "brillo": brillo, "camara_movida": self.camara_movida,
         }
         if saturada or inestable or self.camara_movida:
-            res["pieza"] = None  # no se sabe: la imagen no sirve
+            res["pieza"] = None
             return res
         if len(F) < 10 or not V.any():
             return res
 
-        # --- tope de la pieza ---
         if cfg.get("altura_pieza_mm"):
             tope_mm = float(cfg["altura_pieza_mm"])
         else:
-            # los huecos se miden sin contar las filas de la línea horizontal
             m_sin_ig = np.cumsum(np.where(IG, 0.0, mmpf))
             tope_mm = M[self._tope(V, X, m_sin_ig)]
         largo_valido_mm = float(np.sum(V & (M <= tope_mm)) * np.median(mmpf))
@@ -799,7 +686,6 @@ class Analizador:
         if not cfg.get("altura_pieza_mm"):
             self.tope_hist.append(tope_mm)
             tope_mm = max(tope_mm, float(np.median(self.tope_hist)))
-        # deja 1 mm de margen bajo el borde superior
         en_rango = M <= tope_mm - 1.0
         n = int(en_rango.sum())
         if n < 10:
@@ -809,12 +695,6 @@ class Analizador:
         res["rango"] = (float(M[0]), float(M[-1]))
         res["continuidad"] = float(V.sum() / max(1, (~IG).sum()))
 
-        # --- línea "sana" y desviaciones ---
-        # La forma de la línea sobre una pieza recta (linea_referencia de la
-        # calibración) absorbe la distorsión del lente. Sobre eso se ajusta una
-        # recta robusta (posición e inclinación de la pieza). Si una parábola
-        # explica la línea mucho mejor que la recta, la pieza está CURVADA y los
-        # defectos locales se miden respecto a esa parábola.
         esc = float(np.median(mmpf))
         tol = float(cfg["tolerancia_desvio_px"])
         if cfg.get("tolerancia_desvio_mm"):
@@ -838,7 +718,6 @@ class Analizador:
             if cua is not None:
                 cua_v = cua(F)
                 in_cua = int((np.abs(Rr[ok] - cua_v[ok]) < umbral).sum())
-                # flecha de la parábola respecto a su cuerda
                 fi, ff = F[0], F[-1]
                 cuerda = cua_v[0] + (cua_v[-1] - cua_v[0]) * (F - fi) / (ff - fi)
                 flecha = cua_v - cuerda
@@ -874,28 +753,22 @@ class Analizador:
                 a.update(extra)
             anom.append(a)
 
-        # CORTE: la línea desaparece
         min_hueco_filas = max(1, int(round(cfg["hueco_min_mm"] / np.median(mmpf))))
         ult_valida = int(np.where(V)[0][-1]) if V.any() else -1
         for a, b in segmentos(~V & ~IG):
             if b >= ult_valida:
-                continue  # sin línea encima: es el borde de arriba de la pieza, no un corte
+                continue
             if b - a + 1 >= min_hueco_filas:
                 largo = (b - a + 1) * float(np.median(mmpf))
                 nueva("CORTE", a, b, (a + b) // 2, np.nan, 1.0 + largo / cfg["hueco_min_mm"])
 
         kq = int(cfg.get("filas_quiebre", 5))
-        # brillo y ancho típicos de la línea alrededor de cada fila
         kl = int(cfg.get("filas_entorno", 151))
         in_loc = mediana_local(np.where(V, IN, np.nan), kl)
         an_loc = mediana_local(np.where(V, AN, np.nan), kl)
         an_med = float(np.nanmedian(AN[V])) if V.any() else 1.0
-        # donde la línea se ve más ancha (destellos) su posición es menos precisa
         f_ancho = np.clip(np.nan_to_num(mediana_local(np.where(V, AN, np.nan), 15, 3), nan=an_med) / max(an_med, 3.0), 1.0, 3.0)
 
-        # QUIEBRE: la línea da un salto lateral brusco en pocos mm (grieta, canto,
-        # quiebre milimétrico). Compara la posición justo arriba y justo abajo de
-        # cada fila; un cambio suave (pieza inclinada, lente) no cuenta.
         umq = float(cfg.get("quiebre_px", 2.0))
         salto = np.full(n, np.nan)
         completo = np.zeros(n, bool)
@@ -906,19 +779,15 @@ class Analizador:
                 sig_r = 1.4826 * float(np.median(np.abs(r[ok_r] - np.median(r[ok_r]))))
                 umq = max(umq, 4.0 * sig_r)
             if usa_ref and len(F) > 10:
-                # un salto brusco que ya estaba en la pieza de calibración (un canto,
-                # una tabla delante de otra) también es un quiebre: aquí la referencia
-                # solo corrige su parte suave (lente, inclinación del láser)
                 fn = (F - F.mean()) / max(1.0, float(np.ptp(F)))
                 forma_suave = np.polyval(np.polyfit(fn, forma, 3), fn)
                 r = r + (forma - forma_suave)
             win = np.lib.stride_tricks.sliding_window_view(np.pad(r, kq, constant_values=np.nan), kq)
-            abajo = win[:n]            # filas i-kq .. i-1
-            arriba_ = win[kq + 1:kq + 1 + n]  # filas i+1 .. i+kq
+            abajo = win[:n]
+            arriba_ = win[kq + 1:kq + 1 + n]
             completo = np.isfinite(abajo).all(axis=1) & np.isfinite(arriba_).all(axis=1) & V
             salto[completo] = np.median(arriba_[completo], axis=1) - np.median(abajo[completo], axis=1)
 
-        # SOBRESALE / HUNDIMIENTO (o DESVIO) / ESCALON: la línea se desplaza
         zona_desvio = np.zeros(n, bool)
         if ajuste is not None:
             fuera = V & (np.abs(np.nan_to_num(dev)) > tol)
@@ -935,7 +804,6 @@ class Analizador:
                     tipo = "ESCALON"
                 elif not self.signo_conocido:
                     tipo = "DESVIO"
-                    # si adentro la línea se corta de lado de golpe, es un quiebre
                     sq = salto[max(0, a - kq):min(n, b + kq + 1)]
                     if np.isfinite(sq).any() and np.nanmax(np.abs(sq)) >= umq * float(np.max(f_ancho[a:b + 1])):
                         tipo = "QUIEBRE"
@@ -944,8 +812,6 @@ class Analizador:
                 nueva(tipo, a, b, ip, val, abs(val) / tol, {"direccion": self._direccion(val)})
                 zona_desvio[max(0, a - 2 * kq):min(n, b + 2 * kq + 1)] = True
 
-        # QUIEBRE por salto brusco fuera de los desvíos ya informados (sus bordes
-        # no se repiten como quiebre)
         if completo.any():
             brusco = completo & ~zona_desvio & (np.abs(np.nan_to_num(salto)) >= umq * f_ancho)
             for a, b in unir_segmentos(segmentos(brusco), kq):
@@ -954,8 +820,6 @@ class Analizador:
                 nueva("QUIEBRE", a, b, ip, val, abs(val) / umq,
                       {"direccion": self._direccion(val), "salto_px": val})
 
-        # QUIEBRE fino por forma de la línea: en pocos mm la línea se debilita o se
-        # abre (se ensancha) respecto a la línea de arriba y de abajo
         if V.sum() > 20:
             with np.errstate(invalid="ignore", divide="ignore"):
                 rb = IN / in_loc
@@ -972,7 +836,6 @@ class Analizador:
                           {"brillo_relativo": float(np.nanmin(rb[a:b + 1])),
                            "ensanche": float(np.nanmax(ra[a:b + 1]))})
 
-        # CURVATURA: la línea completa se arquea
         tolc = float(cfg["tolerancia_curvatura_px"])
         if cfg.get("tolerancia_curvatura_mm"):
             tolc = float(cfg["tolerancia_curvatura_mm"]) / esc
@@ -988,12 +851,7 @@ class Analizador:
         return res
 
 
-# --------------------------------------------------------------------------
-# Agrupación en eventos
-# --------------------------------------------------------------------------
-
 LOCALES = {"CORTE", "SOBRESALE", "HUNDIMIENTO", "DESVIO", "ESCALON", "QUIEBRE", "MANCHA"}
-# si un mismo evento junta varios tipos, se nombra por el más importante
 PRIORIDAD = ["CORTE", "SOBRESALE", "HUNDIMIENTO", "DESVIO", "QUIEBRE", "ESCALON", "CURVATURA", "MANCHA"]
 
 
@@ -1002,15 +860,14 @@ class SeguidorEventos:
         self.cfg = cfg
         self.abiertos = []
         self.siguiente_id = 1
-        self.n = 0  # imágenes procesadas
+        self.n = 0
         self.claves_cerradas = set()
-        self.uid = 0  # número único de cada evento abierto
+        self.uid = 0
 
     def _familia(self, tipo):
         return "local" if tipo in LOCALES else tipo
 
     def actualizar(self, t, res, frame_anotado=None, frame_crudo=None):
-        """Devuelve la lista de eventos que se cierran en esta imagen."""
         margen = self.cfg["margen_union_mm"]
         self.n += 1
         usados = set()
@@ -1053,16 +910,12 @@ class SeguidorEventos:
         t_cierre = float(self.cfg.get("tiempo_cierre_evento_s", 1.0) or 0)
         for e in self.abiertos:
             if id(e) in usados:
-                # un evento se confirma si se vio en varias imágenes y en buena parte
-                # del tiempo (un parpadeo de ruido no es un defecto); queda confirmado
                 vida = max(1, self.n - e["n0"] + 1)
                 if (e["frames"] >= int(self.cfg["frames_min_evento"])
                         and e["frames"] / vida >= float(self.cfg.get("fraccion_min_evento", 0.6))):
                     e["confirmado"] = True
             else:
                 e["sin"] += 1
-            # se cierra cuando lleva varias imágenes y un tiempo sin verse (así un
-            # defecto que parpadea no se parte en muchos eventos)
             if e["sin"] >= self.cfg["frames_cierre_evento"] and t - e["t_fin"] >= t_cierre:
                 cerrados.append(e)
             else:
@@ -1071,12 +924,9 @@ class SeguidorEventos:
         return [self._finalizar(e) for e in cerrados if self._confirmado(e)]
 
     def descartar_abiertos(self):
-        """Olvida los eventos en curso (p. ej. si la cámara se movió)."""
         self.abiertos = []
 
     def foto(self):
-        """Copia del estado, para volver atrás si después se sabe que las últimas
-        imágenes no servían (la cámara se movió)."""
         return [dict(e, tipos=Counter(e["tipos"])) for e in self.abiertos], self.n
 
     def volver_a(self, foto):
@@ -1090,8 +940,6 @@ class SeguidorEventos:
         return e["uid"]
 
     def cerrar_hasta(self, t_limite):
-        """La cámara se movió en 't_limite': los eventos ya confirmados que empezaron
-        antes se cierran ahí (se midieron bien); los demás se olvidan."""
         out = []
         for e in self.abiertos:
             if self._confirmado(e) and e["t_inicio"] < t_limite:
@@ -1104,7 +952,6 @@ class SeguidorEventos:
         return bool(e.get("confirmado"))
 
     def en_curso(self):
-        """Eventos abiertos que ya se confirmaron (para mostrarlos en pantalla)."""
         return [e for e in self.abiertos if self._confirmado(e)]
 
     def cerrar_todo(self):
@@ -1122,10 +969,6 @@ class SeguidorEventos:
         return e
 
 
-# --------------------------------------------------------------------------
-# Dibujo
-# --------------------------------------------------------------------------
-
 def _texto(img, txt, org, esc, col, grosor=2):
     cv2.putText(img, txt, org, cv2.FONT_HERSHEY_SIMPLEX, esc, (0, 0, 0), grosor + 3, cv2.LINE_AA)
     cv2.putText(img, txt, org, cv2.FONT_HERSHEY_SIMPLEX, esc, col, grosor, cv2.LINE_AA)
@@ -1139,24 +982,19 @@ def _caja(img, x0, y0, x1, y1, alfa=0.55):
 
 
 def sin_acentos(txt):
-    """Las fuentes de OpenCV no tienen tildes ni eñes."""
     import unicodedata
     return unicodedata.normalize("NFKD", str(txt)).encode("ascii", "ignore").decode("ascii")
 
 
 def dibujar(frame, res, cal, t, info="", eventos=None, total_eventos=None):
-    """Imagen anotada: zona de medición, escala en mm, línea detectada, defectos
-    marcados, estado actual (arriba a la izquierda) y lista de los últimos eventos
-    (arriba a la derecha)."""
     img = frame.copy()
     H, W = img.shape[:2]
-    e = max(0.5, W / 1920.0)  # escala del texto según la resolución
+    e = max(0.5, W / 1920.0)
     x0, y0, w, h = cal.roi
     cv2.rectangle(img, (x0, y0), (x0 + w, y0 + h), (0, 200, 0), 1)
     fb = int(round(res.get("fila_base", cal.fila_base)))
     cv2.line(img, (x0, fb), (x0 + w, fb), (0, 255, 255), 1)
     cv2.putText(img, "BASE 0 mm", (x0 + w + 4, fb + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
-    # escala de alturas
     desp = res.get("desp_base_px", 0.0)
     for mmv in range(0, 1000, 25):
         r = float(cal.mapa.fila(mmv)) + desp
@@ -1182,7 +1020,6 @@ def dibujar(frame, res, cal, t, info="", eventos=None, total_eventos=None):
             txt += f" {a['desvio_px']:+.1f}px"
         _texto(img, txt, (xc + 28, int(a["fila_pico"]) + 5), 0.55 * e, col, 1)
 
-    # --- estado actual (arriba a la izquierda) ---
     if res.get("camara_movida"):
         estado, col_e = "LA CAMARA SE MOVIO: no se mide. Q y luego RECALIBRAR.bat", (0, 0, 255)
     elif res.get("saturada"):
@@ -1207,7 +1044,6 @@ def dibujar(frame, res, cal, t, info="", eventos=None, total_eventos=None):
     for i, (txt, col) in enumerate(lineas):
         _texto(img, txt, (int(10 * e), int(30 * e) + paso * i), 0.75 * e, col, 2)
 
-    # --- eventos registrados (arriba a la derecha) ---
     if eventos is not None:
         n_tot = total_eventos if total_eventos is not None else len(eventos)
         filas_txt = [f"EVENTOS REGISTRADOS: {n_tot}"] + [sin_acentos(x) for x in eventos[-10:]]
@@ -1218,22 +1054,16 @@ def dibujar(frame, res, cal, t, info="", eventos=None, total_eventos=None):
             col = (255, 255, 255) if i == 0 else (120, 200, 255)
             _texto(img, txt, (px0 + int(8 * e), int(28 * e) * (i + 1)), 0.62 * e, col, 2 if i == 0 else 1)
 
-    # --- teclas (abajo) ---
     ayuda = "Q = terminar y abrir el informe PDF + CSV     ESPACIO = foto"
     _caja(img, 0, H - int(42 * e), int(900 * e), H)
     _texto(img, ayuda, (int(10 * e), H - int(14 * e)), 0.7 * e, (255, 255, 255), 2)
     return img
 
 
-# --------------------------------------------------------------------------
-# Cámara
-# --------------------------------------------------------------------------
-
 BACKENDS = {"dshow": getattr(cv2, "CAP_DSHOW", 700), "msmf": getattr(cv2, "CAP_MSMF", 1400), "auto": cv2.CAP_ANY}
 
 
 def aplicar_ajustes(cap, cfg_cam):
-    """Exposición, ganancia y brillo guardados por el ajuste automático."""
     try:
         if cfg_cam.get("exposicion") is not None:
             if cfg_cam.get("metodo_exposicion") is not None:
@@ -1248,7 +1078,6 @@ def aplicar_ajustes(cap, cfg_cam):
 
 
 def abrir_fuente(fuente, cfg_cam):
-    """Abre una cámara (número), una URL (cámara IP / celular) o un archivo de video."""
     if isinstance(fuente, str) and fuente.isdigit():
         fuente = int(fuente)
     es_archivo = isinstance(fuente, str) and os.path.isfile(fuente)
@@ -1275,7 +1104,6 @@ def abrir_fuente(fuente, cfg_cam):
 
 
 def info_camara(cap):
-    """Resolución y fps que la cámara entregó realmente (pueden diferir de lo pedido)."""
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = cap.get(cv2.CAP_PROP_FPS)

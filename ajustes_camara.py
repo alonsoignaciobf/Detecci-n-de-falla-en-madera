@@ -1,4 +1,12 @@
-"""
+import os
+import sys
+
+import cv2
+import numpy as np
+
+from laser_core import abrir_fuente, cargar_config, mapa_laser
+
+AYUDA = """
 Abre la ventana de ajustes del driver de la cámara (exposición, ganancia, brillo,
 enfoque...) junto con el video en vivo, para ver el efecto de cada cambio.
 Úsalo con calibrar.py y monitor.py cerrados. Los cambios quedan guardados en la
@@ -12,13 +20,6 @@ Objetivo: la línea debe verse VERDE y delgada (no blanca) y a la derecha debe
 aparecer solo la línea, sin manchas.
 Teclas: A = volver a abrir los ajustes,  Q o ESC = terminar.
 """
-import os
-import sys
-
-import cv2
-import numpy as np
-
-from laser_core import abrir_fuente, cargar_config, mapa_laser
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 VENTANA = "Ajustes de camara (A = abrir ajustes, Q = salir)"
@@ -32,7 +33,7 @@ def main():
         print("No se pudo abrir la cámara", fuente)
         return
     ok, frame = cap.read()
-    print(__doc__)
+    print(AYUDA)
     cv2.namedWindow(VENTANA, cv2.WINDOW_NORMAL)
     abrir = True
     while True:
@@ -55,7 +56,6 @@ def main():
         cv2.imshow(VENTANA, vis)
         if abrir:
             abrir = False
-            # en Windows la ventana de ajustes se abre aparte (puede quedar detrás: Alt+Tab)
             if not cap.set(cv2.CAP_PROP_SETTINGS, 1):
                 print("Esta cámara no ofrece ventana de ajustes.")
         k = cv2.waitKey(15) & 0xFF

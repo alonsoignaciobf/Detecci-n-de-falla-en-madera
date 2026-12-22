@@ -1,17 +1,3 @@
-"""
-Calibración guiada: todo se hace en la ventana del video, con instrucciones en
-pantalla (mouse + teclado). Guarda calibracion.json.
-
-    python asistente.py
-
-Pasos:
-  1. Zona de medición: ENTER acepta la sugerida, o arrastra con el mouse otra.
-  2. Base (0 mm): clic donde la madera se apoya, sobre la línea. ENTER.
-  3. Alturas: regla vertical apoyada en la base; clic en una marca, escribir los mm,
-     ENTER. Repetir 2-3 veces. N para seguir.
-  4. Referencia: madera recta y sana bajo el láser. ENTER.
-ESC cancela.  En cualquier paso, BACKSPACE vuelve al paso anterior.
-"""
 import json
 import os
 import sys
@@ -65,9 +51,8 @@ class Asistente:
         self.resumen = []
         self.alto_img = None
 
-    # ---------------- mouse ----------------
     def raton(self, ev, x, y, flags, _):
-        if self.alto_img and y >= self.alto_img:  # clic sobre el panel de texto
+        if self.alto_img and y >= self.alto_img:
             y = self.alto_img - 1
             if ev == cv2.EVENT_LBUTTONDOWN and self.paso != 1:
                 return
@@ -98,7 +83,6 @@ class Asistente:
                     self.texto_num = ""
                     self.aviso = ""
 
-    # ---------------- utilidades ----------------
     def linea(self, frame):
         x0, y0, w, h = self.roi
         T, _, C = mapa_laser(frame[y0:y0 + h, x0:x0 + w], self.cfg)
@@ -107,7 +91,6 @@ class Asistente:
         return np.arange(h, dtype=np.float64) + y0, x + x0, C
 
     def revisar_puntos(self):
-        """Avisa si las marcas no son coherentes (más alto en mm debe estar más arriba)."""
         pts = sorted([[self.fila_base, 0.0]] + self.puntos, key=lambda p: p[1])
         filas = [p[0] for p in pts]
         if any(f2 >= f1 for f1, f2 in zip(filas, filas[1:])):
@@ -128,23 +111,16 @@ class Asistente:
             return None
 
     def sugerir_roi(self, frame):
-        """Zona sugerida: el tramo continuo de la línea vertical que parte desde abajo
-        (la pieza), sin incluir la parte que sigue por la pared u objetos detrás."""
         T, m, _ = mapa_laser(frame, self.cfg)
         H, W = m.shape
         mm = m > 0
-        mm[mm.mean(axis=1) > 0.3] = False  # quita la línea horizontal
-        # columna de la línea vertical: se busca con el COLOR del láser (los bordes blancos
-        # de otros objetos no cuentan), y con lo brillante solo si no hay color suficiente
+        mm[mm.mean(axis=1) > 0.3] = False
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         if self.cfg["color_laser"] == "rojo":
             color = (cv2.inRange(hsv, (0, 60, 60), (12, 255, 255)) | cv2.inRange(hsv, (165, 60, 60), (180, 255, 255))) > 0
         else:
             color = cv2.inRange(hsv, (30, 40, 60), (95, 255, 255)) > 0
         color[color.mean(axis=1) > 0.3] = False
-        # la línea sobre la pieza es VERTICAL: se quedan solo las marcas altas y
-        # angostas (la línea inclinada que sigue por la mesa o el eje no cuenta, y la
-        # línea blanca saturada sí cuenta aunque casi no tenga color)
         vert = cv2.morphologyEx(mm.astype(np.uint8), cv2.MORPH_OPEN,
                                 cv2.getStructuringElement(cv2.MORPH_RECT, (1, 41))) > 0
         col = cv2.blur(vert.sum(axis=0).astype(np.float32).reshape(1, -1), (5, 1)).ravel()
@@ -153,8 +129,6 @@ class Asistente:
             col = cv2.blur(base_col.sum(axis=0).astype(np.float32).reshape(1, -1), (15, 1)).ravel()
         if col.max() < 30:
             return None
-        # seguir la línea fila por fila desde abajo, buscando solo cerca de la posición
-        # anterior (así no se confunde con bordes blancos de otros objetos)
         xc = int(col.argmax())
         umbral = float(self.cfg.get("umbral_contraste", 20))
         Tm = T.copy()
@@ -165,10 +139,9 @@ class Asistente:
             seg = Tm[r, a:b]
             if seg.size == 0 or seg.max() < umbral:
                 return None
-            p = np.clip(seg - 0.5 * seg.max(), 0, None)  # centro de la parte brillante
+            p = np.clip(seg - 0.5 * seg.max(), 0, None)
             return float(a + (p * np.arange(len(seg))).sum() / p.sum())
 
-        # punto de partida: la fila más baja con 10 filas seguidas de línea cerca de xc
         abajo, x_act = None, None
         for r in range(H - 1, 9, -1):
             v = [buscar(rr, xc, 15) for rr in range(r - 9, r + 1)]
@@ -193,8 +166,6 @@ class Asistente:
                     break
         if abajo - arriba < 30:
             return None
-        # si la línea viene inclinada desde abajo (sobre la mesa o el eje), el
-        # rectángulo empieza donde se vuelve vertical: ahí empieza la pieza
         rs = np.array([p[0] for p in pts], dtype=np.float64)
         xs = np.array([p[1] for p in pts], dtype=np.float64)
         o = np.argsort(rs)
@@ -223,7 +194,7 @@ class Asistente:
             ok, fr = cap.read()
             if not ok:
                 continue
-            self.escena = fr  # la última imagen: escena para saber después si se movió la cámara
+            self.escena = fr
             filas, x, _ = self.linea(fr)
             xs.append(x)
         if not xs:
@@ -237,7 +208,6 @@ class Asistente:
         self.ref = {"filas": filas[ok].tolist(), "x": xm[ok].tolist()}
         return True
 
-    # ---------------- dibujo ----------------
     def dibujar(self, frame):
         vis = frame.copy()
         H, W = vis.shape[:2]
@@ -270,7 +240,6 @@ class Asistente:
             cv2.line(vis, (0, my), (W, my), (120, 120, 255), 1)
             if mapa is not None:
                 cv2.putText(vis, f"{float(mapa.mm(my)):.1f} mm", (mx + 15, my - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7 * esc, (120, 120, 255), grosor)
-        # lupa
         r = 24
         a, b = max(0, my - r), min(H, my + r)
         c, d = max(0, mx - r), min(W, mx + r)
@@ -284,7 +253,6 @@ class Asistente:
             if lh < H and lw < W:
                 vis[0:lh, W - lw:W] = lupa
                 cv2.rectangle(vis, (W - lw, 0), (W - 1, lh), (255, 255, 255), 2)
-        # panel de instrucciones abajo
         lineas = list(TEXTO[self.paso])
         if self.paso == 3:
             lineas.append(f"Puntos: {len(self.puntos)}" + ("  (recomendado 3)" if len(self.puntos) < 3 else "  OK"))
@@ -294,7 +262,6 @@ class Asistente:
             lineas[1:2] = self.resumen
         if self.aviso:
             lineas.append("! " + self.aviso)
-        # el panel va DEBAJO de la imagen (no tapa la base ni la madera)
         fs = 0.75 * esc
         alto_l = int(34 * esc)
         panel = np.zeros((alto_l * 7 + int(20 * esc), W, 3), np.uint8)
@@ -304,9 +271,7 @@ class Asistente:
                         fs, color, 2 if i == 0 else grosor)
         return np.vstack([vis, panel])
 
-    # ---------------- teclado ----------------
     def tecla(self, k, frame, cap):
-        """Devuelve 'salir', 'listo' o None."""
         if k == 27:
             return "salir"
         if self.paso == 3 and self.pendiente is not None:
@@ -385,7 +350,6 @@ class Asistente:
 
 
 def ejecutar(cfg, fuente, salida, cap=None):
-    """Corre el asistente. Devuelve True si se guardó la calibración."""
     propio = cap is None
     if propio:
         cap, _ = abrir_fuente(fuente, cfg["camara"])

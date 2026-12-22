@@ -1,16 +1,3 @@
-"""
-Programa principal: un solo paso para medir.
-
-    python iniciar.py                 # o doble clic en INICIAR.bat
-    python iniciar.py --recalibrar    # repetir la calibración
-    python iniciar.py --reajustar     # volver a buscar y ajustar la cámara
-
-1. Instala lo que falte (opencv, numpy, reportlab).
-2. La primera vez busca la cámara 1080p y la ajusta sola para la línea láser.
-3. Si no hay calibración, abre la calibración guiada (instrucciones en pantalla).
-4. Mide. Al presionar Q genera el informe PDF + CSV y abre el PDF.
-Si algo falla, el detalle queda en errores.log.
-"""
 import argparse
 import datetime
 import os
@@ -51,7 +38,6 @@ def main():
     print("=" * 60)
     print(" Detección de fallas en madera con láser")
     print("=" * 60)
-    # informes que quedaron pendientes (programa cerrado sin presionar Q)
     try:
         import informe
         for c in informe.sesiones_sin_informe(os.path.join(AQUI, "sesiones")):
@@ -74,7 +60,7 @@ def main():
             res = json.load(f).get("resolucion")
         cap, _ = abrir_fuente(fuente, cfg["camara"])
         fr = None
-        for _ in range(15):  # unas imágenes para que la cámara ajuste la luz
+        for _ in range(15):
             ok, f = cap.read()
             if ok:
                 fr = f
